@@ -13,7 +13,6 @@
 
 #define MAX_PAIRS_KEPT 512
 #define MAX_PAIRS_SEEN 4096
-#define MAX_CONNECT_KEPT 16
 #define MAX_MSG_LEN 0x1000
 
 #ifdef MOST_HOST
@@ -28,6 +27,7 @@ static uint32_t g_app_mem[(DSI_APP_BYTES + 3) / 4] __attribute__((aligned(8)));
 static void *const g_app = g_app_mem;
 
 static pthread_mutex_t g_mu, g_send_mu;
+static pthread_mutex_t g_life_mu;     /* ClientStop vs ClientFree only; see dsi_client_stop() */
 static int g_init;
 static int g_running;                 /* g_app is initialized and not yet freed */
 static dsi_handlers_t g_h;
@@ -70,6 +70,7 @@ static void state_init_once(void)
     if (!g_init) {
         pthread_mutex_init(&g_mu, NULL);
         pthread_mutex_init(&g_send_mu, NULL);
+        pthread_mutex_init(&g_life_mu, NULL);
         g_init = 1;
     }
 }
@@ -280,19 +281,22 @@ static void read_message(void *stream)
             return;
         }
     }
-    for (i = 0; i < len && i < 16; i++)
-        snprintf(hexs + 2 * i, 3, "%02x", buf[i]);
-    hexs[2 * i] = 0;
-    /* A reply to 22 F190 (62 F1 90 and the VIN) is never logged: its bytes are left out, its length stays. */
-    for (i = 0; i + 3 <= len; i++)
-        if (buf[i] == 0x62 && buf[i + 1] == 0xF1 && buf[i + 2] == 0x90) {
-            strcpy(hexs, "(F190 reply, not shown)");
-            break;
-        }
-    /* Every record at info level, so a trace shows whether anything arrived at all. */
-    most_log(MOST_LOG_I, "dsi.rx", "kind=%u tr=%u flags=0x%x tgt=%04x src=%04x %02x.%02x fkt=%03x op=%x client=%x len=%u p=%s",
-          (unsigned)kind, (unsigned)transport, (unsigned)flags, target, source, fb, inst, fkt, op,
-          (unsigned)client, (unsigned)len, hexs);
+    /* Every record at info level, so a trace shows whether anything arrived at all. Built only when info
+       logging is on: this runs for every incoming message, so the hex dump and VIN scan are wasted otherwise. */
+    if (g_loglevel >= MOST_LOG_I) {
+        for (i = 0; i < len && i < 16; i++)
+            snprintf(hexs + 2 * i, 3, "%02x", buf[i]);
+        hexs[2 * i] = 0;
+        /* A reply to 22 F190 (62 F1 90 and the VIN) is never logged: its bytes are left out, its length stays. */
+        for (i = 0; i + 3 <= len; i++)
+            if (buf[i] == 0x62 && buf[i + 1] == 0xF1 && buf[i + 2] == 0x90) {
+                strcpy(hexs, "(F190 reply, not shown)");
+                break;
+            }
+        most_log(MOST_LOG_I, "dsi.rx", "kind=%u tr=%u flags=0x%x tgt=%04x src=%04x %02x.%02x fkt=%03x op=%x client=%x len=%u p=%s",
+              (unsigned)kind, (unsigned)transport, (unsigned)flags, target, source, fb, inst, fkt, op,
+              (unsigned)client, (unsigned)len, hexs);
+    }
     /* Inbound records are kind 2. Flags 4..9 (transmission status) and 0x13..0x15 (segment skipped) are not
        reports. */
     if (kind == 2 && ((flags >= 4 && flags <= 9) || (flags >= 0x13 && flags <= 0x15))) {
@@ -310,9 +314,10 @@ static void read_connect(void *stream)
 {
     uint32_t n, i;
     uint16_t dev, key, want;
-    if (!RD(n, 4))
+    /* Sanity bound only: nothing is stored, so a lower cap would stop the search early and miss the 0x06F0
+       target when the server lists more connections before it. */
+    if (!RD(n, 4) || n > MAX_PAIRS_SEEN)
         return;
-    if (n > MAX_CONNECT_KEPT) n = MAX_CONNECT_KEPT;
     pthread_mutex_lock(&g_mu);
     want = g_key;
     pthread_mutex_unlock(&g_mu);
@@ -335,9 +340,10 @@ static void read_disconnect(void *stream)
 {
     uint32_t n, i;
     uint16_t key, want;
-    if (!RD(n, 4))
+    /* Sanity bound only: nothing is stored, so a lower cap would stop the search early and miss the 0x06F0
+       target when the server lists more connections before it. */
+    if (!RD(n, 4) || n > MAX_PAIRS_SEEN)
         return;
-    if (n > MAX_CONNECT_KEPT) n = MAX_CONNECT_KEPT;
     pthread_mutex_lock(&g_mu);
     want = g_key;
     pthread_mutex_unlock(&g_mu);
@@ -436,6 +442,7 @@ int dsi_client_run(const char *role, const dsi_handlers_t *h, void *u)
     if (rc != 0)
         most_log(MOST_LOG_E, "dsi", "DSIClientRun(%s) returned %d", role, rc);
 
+    pthread_mutex_lock(&g_life_mu);        /* no ClientStop may land between here and the free */
     pthread_mutex_lock(&g_mu);
     g_running = 0;
     g_have_client = g_term_up = 0;
@@ -443,17 +450,23 @@ int dsi_client_run(const char *role, const dsi_handlers_t *h, void *u)
     pthread_mutex_lock(&g_send_mu);        /* wait out any send still using the stream */
     most_dsi.ClientFree(g_app);
     pthread_mutex_unlock(&g_send_mu);
+    pthread_mutex_unlock(&g_life_mu);
     return rc;
 }
 
+/* g_life_mu is held across the check and the ClientStop, so the DSI thread can't free the client in between
+   (it takes g_life_mu before clearing g_running). Safe because ClientStop signals the loop rather than waiting
+   for it to exit. No callback takes g_life_mu. Lock order: life -> g_mu, life -> g_send_mu -> g_mu. */
 void dsi_client_stop(void)
 {
     int running;
     if (!g_init)
         return;
+    pthread_mutex_lock(&g_life_mu);
     pthread_mutex_lock(&g_mu);
     running = g_running;
     pthread_mutex_unlock(&g_mu);
     if (running)
         most_dsi.ClientStop(g_app, 0);
+    pthread_mutex_unlock(&g_life_mu);
 }
