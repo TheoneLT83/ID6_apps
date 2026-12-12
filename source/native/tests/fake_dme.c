@@ -126,6 +126,11 @@ void fake_dme_deliver_tunnel_reply(uint16_t fkt, const uint8_t *inner, size_t il
     deliver_tunnel_reply(fkt, 0x12, inner, ilen);
 }
 
+void fake_dme_deliver_tunnel_reply_from(uint8_t ecu, uint16_t fkt, const uint8_t *inner, size_t ilen)
+{
+    deliver_tunnel_reply(fkt, ecu, inner, ilen);
+}
+
 /* Polls the record rather than the send hook, which a test may replace. */
 static void wait_for_register(void)
 {
