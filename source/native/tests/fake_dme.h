@@ -22,6 +22,7 @@ void fake_dme_tunnel_refused(int on);                        /* outer 7F 31 31 *
 void fake_dme_drop_link_after(int n_requests);               /* the link is lost at request n, once */
 void fake_dme_hold_ms(int ms);       /* each reply, and the DSI thread's stop, take this long; 0 = 1 ms */
 int  fake_dme_count(const char *hex_prefix);
+int  fake_dme_count_ecu(uint8_t ecu, const char *hex_prefix);   /* as fake_dme_count, for one tunnel ECU address */
 int  fake_dme_overlaps(void);                                /* a request arrived before the last reply */
 
 void fake_dme_give_client(void);                             /* responseMOSTClient */
@@ -32,8 +33,6 @@ void fake_dme_hs_no_target(void);                            /* the same, then a
 void fake_dme_set_handshake(void (*hs)(void));               /* NULL: no handshake at all */
 void fake_dme_run_hook(void *app);                           /* the handshake, then park until stopped */
 void fake_dme_deliver_tunnel_reply(uint16_t fkt, const uint8_t *inner, size_t ilen);
-/* The same tunnel reply naming another ECU in its routine header. */
-void fake_dme_deliver_tunnel_reply_from(uint8_t ecu, uint16_t fkt, const uint8_t *inner, size_t ilen);
 void fake_dme_deliver_payload(uint16_t fkt, const uint8_t *payload, size_t n);
 
 #endif
