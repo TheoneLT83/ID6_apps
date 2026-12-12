@@ -48,7 +48,7 @@ struct most_ctx {
     int waiting, reply_ready, pending_seen;
     uint8_t req[REQ_MAX];
     size_t req_len;
-    uint8_t req_ecu;
+    uint8_t req_ecu;         /* a reply naming another ECU is not ours (a late one from an earlier module) */
     uint8_t *resp;           /* the waiter's buffer; NULL once it must not be written */
     size_t resp_cap;         /* min(caller's cap, MOST_INNER_MAX) */
     size_t *resp_len;
@@ -196,6 +196,7 @@ static void h_report(void *u, uint16_t fkt, uint8_t op, const uint8_t *p, size_t
     if (n >= 5 && p[2] == 0x7F && p[3] == 0x31 && p[4] == 0x78) { m->pending_seen = 1; wake(); goto out; }
     if (n >= 4 && p[2] == 0x7F && p[3] == 0x31) { m->route_refused = 1; wake(); goto out; }
     if (most_tunnel_parse(p + 2, n - 2, MOST_ROUTINE, inner, m->resp_cap, &ilen) != 0) goto out;
+    /* p + 2 is 71 01 <routine:2> <ecu> ...: a parsed reply always has the ECU byte at p[6]. */
     if (p[6] != m->req_ecu) goto out;
     r = uds_check(m->req, m->req_len, inner, ilen);
     if (r == UDS_MISMATCH) goto out;   /* a reply to some other request */

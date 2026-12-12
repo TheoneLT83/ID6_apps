@@ -30,7 +30,7 @@ static struct {
     struct { char prefix[HEX_MAX]; uint8_t reply[REPLY_MAX]; size_t n; } raw[MAX_RAW];
     int n_raw;
     int silent_from, silent_n, tunnel_refused, drop_at, pending, hold_ms;
-    uint8_t slot[REQ_MAX], slot_ecu;
+    uint8_t slot[REQ_MAX];
     size_t slot_n;
     int slot_seq, slot_full, seq, overlaps;
     char seen[FAKE_MAX_REQS][HEX_MAX];
@@ -52,10 +52,12 @@ static void sleep_us(long us)
     nanosleep(&ts, NULL);
 }
 
-/* DSI stream payloads, in native byte order. */
+/* DSI stream payloads, in native byte order. Scalars sit at their natural alignment, as the car's DSI base
+   writes them, so a kind 1/2 record has a 32-byte prefix (3 padding bytes after OpType). */
 typedef struct { uint8_t b[0x400]; size_t n; } pb_t;
-static void p32(pb_t *p, uint32_t v) { memcpy(p->b + p->n, &v, 4); p->n += 4; }
-static void p16(pb_t *p, uint16_t v) { memcpy(p->b + p->n, &v, 2); p->n += 2; }
+static void pad(pb_t *p, size_t a) { while (p->n % a) p->b[p->n++] = 0; }
+static void p32(pb_t *p, uint32_t v) { pad(p, 4); memcpy(p->b + p->n, &v, 4); p->n += 4; }
+static void p16(pb_t *p, uint16_t v) { pad(p, 2); memcpy(p->b + p->n, &v, 2); p->n += 2; }
 static void deliver(uint32_t id, const pb_t *p) { fake_dsi_deliver(0x200, id, p->b, p->n); }
 
 void fake_dme_give_client(void)
@@ -108,7 +110,7 @@ void fake_dme_deliver_payload(uint16_t fkt, const uint8_t *payload, size_t n)
     deliver(0x80000001u, &p);
 }
 
-static void deliver_tunnel_reply(uint16_t fkt, uint8_t ecu, const uint8_t *inner, size_t ilen)
+void fake_dme_deliver_tunnel_reply_from(uint8_t ecu, uint16_t fkt, const uint8_t *inner, size_t ilen)
 {
     uint8_t data[TUNNEL_HDR + REPLY_MAX];
     size_t dn = 0;
@@ -123,12 +125,7 @@ static void deliver_tunnel_reply(uint16_t fkt, uint8_t ecu, const uint8_t *inner
 
 void fake_dme_deliver_tunnel_reply(uint16_t fkt, const uint8_t *inner, size_t ilen)
 {
-    deliver_tunnel_reply(fkt, 0x12, inner, ilen);
-}
-
-void fake_dme_deliver_tunnel_reply_from(uint8_t ecu, uint16_t fkt, const uint8_t *inner, size_t ilen)
-{
-    deliver_tunnel_reply(fkt, ecu, inner, ilen);
+    fake_dme_deliver_tunnel_reply_from(0x12, fkt, inner, ilen);
 }
 
 /* Polls the record rather than the send hook, which a test may replace. */
@@ -200,7 +197,7 @@ static size_t dme_reply(const uint8_t *rq, size_t n, uint8_t *out)
     return negative(out, 0x22, 0x31);
 }
 
-static void answer(const uint8_t *rq, size_t n, int seq, uint8_t ecu)
+static void answer(const uint8_t *rq, size_t n, int seq)
 {
     static const uint8_t pending[] = { 0x7F, 0x22, 0x78 };
     uint8_t out[REPLY_MAX];
@@ -236,8 +233,8 @@ static void answer(const uint8_t *rq, size_t n, int seq, uint8_t ecu)
         static const uint8_t outer[] = { 0xF0, 0x63, 0x7F, 0x31, 0x31 };
         fake_dme_deliver_payload(0x050, outer, sizeof outer);
     } else if (on) {
-        for (i = 0; i < pend; i++) deliver_tunnel_reply(0x050, ecu, pending, sizeof pending);
-        deliver_tunnel_reply(0x050, ecu, out, on);
+        for (i = 0; i < pend; i++) fake_dme_deliver_tunnel_reply(0x050, pending, sizeof pending);
+        fake_dme_deliver_tunnel_reply(0x050, out, on);
     }
 }
 
@@ -250,10 +247,9 @@ static void *responder(void *arg)
             uint8_t rq[REQ_MAX];
             size_t n = g.slot_n;
             int seq = g.slot_seq;
-            uint8_t ecu = g.slot_ecu;
             memcpy(rq, g.slot, n);
             pthread_mutex_unlock(&g_mu);
-            answer(rq, n, seq, ecu);
+            answer(rq, n, seq);
             pthread_mutex_lock(&g_mu);
         } else {
             struct timespec dl;
@@ -280,7 +276,6 @@ static void on_send(const fake_req_t *r)
     if (g.slot_full) g.overlaps++;
     memcpy(g.slot, w->bytes + TUNNEL_HDR, n);
     g.slot_n = n;
-    g.slot_ecu = w->bytes[6];
     g.slot_seq = ++g.seq;
     g.slot_full = 1;
     if (g.n_seen < FAKE_MAX_REQS) to_hex(g.seen[g.n_seen++], g.slot, n);
