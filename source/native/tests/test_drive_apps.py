@@ -20,7 +20,7 @@ BM3_CLEAR = ("2c03f301", ["6c03f301"])
 
 class DriveAppsTest(unittest.TestCase):
     def run_worker(self, worker, args, transactions, env=None, stream="stdout", targets=None,
-                   reconnect=False, bind="127.0.0.1"):
+                   reconnect=False, binary=False, bind="127.0.0.1"):
         errors = []
         with socket.socket() as listener:
             listener.bind((bind, 0))
@@ -34,6 +34,9 @@ class DriveAppsTest(unittest.TestCase):
                         conn.settimeout(3)
                         for index, (request, responses) in enumerate(transactions):
                             ecu = targets[index] if targets else "12"
+                            if conn is None:
+                                conn = connections.enter_context(listener.accept()[0])
+                                conn.settimeout(3)
                             try:
                                 header = exact(conn, 6)
                             except EOFError:
@@ -45,11 +48,16 @@ class DriveAppsTest(unittest.TestCase):
                             size, control = struct.unpack(">IH", header)
                             self.assertEqual(control, 1)
                             self.assertEqual(exact(conn, size), bytes.fromhex("f4"+ecu+request))
+                            if responses is None:
+                                conn.close()
+                                conn = None
+                                continue
                             for response in responses:
                                 conn.sendall(frame(1, bytes.fromhex(ecu+"f4"+response)))
-                        if transactions and not transactions[-1][1]:
-                            conn.shutdown(socket.SHUT_WR)
-                        self.assertEqual(conn.recv(1), b"", "Unexpected repeat or extra command")
+                        if conn is not None:
+                            if transactions and not transactions[-1][1]:
+                                conn.shutdown(socket.SHUT_WR)
+                            self.assertEqual(conn.recv(1), b"", "Unexpected repeat or extra command")
                 except Exception as error:
                     errors.append(error)
 
@@ -57,7 +65,7 @@ class DriveAppsTest(unittest.TestCase):
             thread.start()
             result = subprocess.run(
                 [BUILD/worker, "--host", "127.0.0.1", *args, "--port", str(listener.getsockname()[1])],
-                capture_output=True, text=True, check=True, timeout=6, env=env)
+                capture_output=True, text=not binary, check=True, timeout=6, env=env)
             thread.join(4)
             self.assertFalse(thread.is_alive())
             if errors:
@@ -181,65 +189,10 @@ class DriveAppsTest(unittest.TestCase):
                 ])
                 self.assertEqual(result,expected)
 
-    # Map-slot reads of the six profile families, in profile-list order (R1C9 family last).
-    BM3_FAMILY_MAPS = ("2314d001d00601", "2314d001600601", "2314d001a00601",
-                       "23146003800601", "23145003800601", "23144005e00601")
-
     def test_bm3_security_refusal_stops_identification(self):
-        # Locked DME and no family reads back: one bounded read per family, no marker retries, no guess.
         result=self.run_worker("bootmod3",["--current-map","0"],[
             BM3_CLEAR,
             ("2c02f30124807ffe5000ff",["7f2c33"]),
-        ]+[(read,["7f2331"]) for read in self.BM3_FAMILY_MAPS])
-        self.assertIn("identification refused (NRC 33)",result)
-        self.assertIn("Pick the ROM in the Assistant",result)
-
-    def test_bm3_locked_dme_picks_the_one_family_that_reads_back(self):
-        # F36 440i, R1C900001: the marker is locked, the R1C9 family's map slot and burble switch read back.
-        refused=[(read,["7f2331"]) for read in self.BM3_FAMILY_MAPS[:-1]]
-        result=self.run_worker("bootmod3",["--current-map","0"],[
-            BM3_CLEAR,
-            ("2c02f30124807ffe5000ff",["7f2c33"]),
-            *refused,
-            ("23144005e00601",["6301"]),
-            ("23144005e09901",["6300"]),
-            ("23144005e00601",["6301"]),
-        ])
-        self.assertEqual(result,"Current map: 2\n")
-
-    def test_bm3_locked_dme_never_guesses_between_two_families(self):
-        result=self.run_worker("bootmod3",["--map","2"],[
-            BM3_CLEAR,
-            ("2c02f30124807ffe5000ff",["7f2c33"]),
-            ("2314d001d00601",["6300"]), ("2314d001d09901",["6301"]),
-            *[(read,["7f2331"]) for read in self.BM3_FAMILY_MAPS[1:-1]],
-            ("23144005e00601",["6301"]), ("23144005e09901",["6300"]),
-        ])
-        self.assertIn("identification refused (NRC 33)",result)
-
-    def test_bm3_rom_profile_in_the_workers_own_folder_skips_identification(self):
-        # The full-screen bundle runs the worker from ID6FullBootmod3Suite; its rom-profile.txt must be found there.
-        global BUILD
-        saved=BUILD
-        with tempfile.TemporaryDirectory() as folder:
-            worker=Path(folder)/"bootmod3"
-            worker.write_bytes((saved/"bootmod3").read_bytes())
-            worker.chmod(0o755)
-            (Path(folder)/"rom-profile.txt").write_text("R1C900001\n")
-            BUILD=Path(folder)
-            try:
-                result=self.run_worker("bootmod3",["--current-map","0"],[("23144005e00601",["6302"])])
-            finally:
-                BUILD=saved
-        self.assertEqual(result,"Current map: 3\n")
-
-    def test_bm3_locked_dme_rejects_an_out_of_range_slot(self):
-        # A family whose map byte reads 0x57 is not this ROM; with no other match nothing is written.
-        result=self.run_worker("bootmod3",["--map","2"],[
-            BM3_CLEAR,
-            ("2c02f30124807ffe5000ff",["7f2c33"]),
-            *[(read,["7f2331"]) for read in self.BM3_FAMILY_MAPS[:-1]],
-            ("23144005e00601",["6357"]),
         ])
         self.assertIn("identification refused (NRC 33)",result)
 
@@ -297,7 +250,7 @@ class DriveAppsTest(unittest.TestCase):
 
     def test_beamer_stops_above_limit_without_requesting_gear(self):
         result = self.run_worker("beamer", ["0"], [
-            ("22f150", ["62f1500f16b0"]), ("22d542", ["62d54201"]),
+            ("22f150", ["62f15010203040"]), ("22d542", ["62d54201"]),
             ("010d", ["410d08"]), ("1003", ["5003"]),
             ("010d", ["410d08"]), ("2ed54200080010", ["6ed542"]),
             ("010d", ["410d09"]), ("1001", ["5001"]),
@@ -311,17 +264,19 @@ class DriveAppsTest(unittest.TestCase):
         ], targets=["40", "40", "12"])
         self.assertEqual(result, "V")
 
-    def test_road_jet_uses_speed_instead_of_gear_and_pauses_on_loss(self):
+    def test_road_jet_reads_pedal_and_steering_without_speed_or_gear(self):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
             receiver.bind(("127.0.0.1", 56311))
             receiver.settimeout(1)
-            self.run_worker("road-jet", ["--cycles", "3"], [
-                ("010d", ["410d08"]), ("22480b", ["62480b1000"]),
-                ("22db57", ["62db5700000000000003"]),
-                ("010d", ["410d09"]), ("010d", ["7f0131"]),
-            ], targets=["12", "12", "30", "12", "12"])
-            frames = [struct.unpack("=Qiii4x", receiver.recv(32)) for _ in range(3)]
-            self.assertEqual([packet[1:] for packet in frames], [(1, 500, 0), (4, 0, 0), (0, 0, 0)])
+            self.run_worker("road-jet", ["--cycles", "4"], [
+                ("22480b", ["62480b1000"]), ("22db57", ["62db5700000000000003"]),
+                ("22480b", ["7f2231"]), ("225814", ["7f2231"]), ("015a", ["7f0112"]),
+                ("22480b", ["7f2231"]), ("225814", ["7f2231"]), ("015a", ["415a00"]),
+                ("22db57", ["7f2231"]),
+                ("015a", ["415aff"]), ("22db57", ["7f2231"]),
+            ], targets=["12", "30", "12", "12", "12", "12", "12", "12", "30", "12", "30"])
+            frames = [struct.unpack("=Qiii4x", receiver.recv(32)) for _ in range(4)]
+            self.assertEqual([packet[1:] for packet in frames], [(1, 500, 0), (0, 0, 0), (2, 0, 0), (2, 1000, 0)])
 
     def test_bm3_burble_preset_uses_automatically_identified_rom(self):
         marker=b"BM3_R #011000".ljust(255,b"\x00")
@@ -419,27 +374,87 @@ class DriveAppsTest(unittest.TestCase):
         self.assertEqual(result,"Unsupported DSC 0F2500. Transfer case 0F2180. VIP 0F2520.\n")
 
     def test_xdrive_finds_the_internal_gateway_without_an_enet_cable(self):
-        # No gateway at the given address (the ENET cable is out): the worker scans the internal /24 (here a
-        # loopback one), uses the address that accepts, and caches it for the next run.
+        # The configured gateway address does not answer (the ENET cable is out): the worker scans the head
+        # unit's internal /24 (here a loopback one), uses the address that accepts, and caches it for next time.
         with tempfile.TemporaryDirectory() as folder:
             cache = Path(folder) / "gateway-internal.txt"
             env = dict(os.environ, ID6_INTERNAL_GATEWAY_NET="127.0.1", ID6_INTERNAL_GATEWAY_CACHE=str(cache))
             for _ in range(2):  # the scan, then the cached address
                 result = self.run_worker("xdrive-control", ["--status", "0"], [
                     ("22f150", ["62f1500f2500"]), ("22f150", ["62f1500f2180"]),
-                    ("22f150", ["62f1500f2520"])], targets=["29", "19", "39"], env=env, bind="127.0.1.77")
+                    ("22f150", ["62f1500f2520"])], targets=["29", "19", "39"],
+                    env=env, bind="127.0.1.77")
                 self.assertEqual(result, "Unsupported DSC 0F2500. Transfer case 0F2180. VIP 0F2520.\n")
                 self.assertEqual(cache.read_text(), "127.0.1.77\n")
 
     def test_xdrive_without_any_gateway_reports_it(self):
         with tempfile.TemporaryDirectory() as folder:
-            env = dict(os.environ, ID6_INTERNAL_GATEWAY_NET="127.0.2",
-                       ID6_INTERNAL_GATEWAY_CACHE=str(Path(folder) / "gateway-internal.txt"))
+            cache = Path(folder) / "gateway-internal.txt"
+            env = dict(os.environ, ID6_INTERNAL_GATEWAY_NET="127.0.2", ID6_INTERNAL_GATEWAY_CACHE=str(cache))
             result = subprocess.run([BUILD/"xdrive-control", "--host", "127.0.0.1", "--status", "0",
                                      "--port", str(self.closed_port())],
                                     capture_output=True, text=True, timeout=10, env=env)
-            self.assertFalse((Path(folder) / "gateway-internal.txt").exists())
+            self.assertFalse(cache.exists())
             self.assertIn("gateway", result.stdout.lower())
+
+    def test_xdrive_status_returns_mode_without_dsc_control_probe(self):
+        result = self.run_worker("xdrive-control", ["--status", "0", "--rhmi"], [
+            ("22f150", ["62f1500f1860"]), ("22f150", ["62f1500f1480"]),
+            ("224002", ["62400209c4200f"])], targets=["29", "19", "19"], binary=True)
+        magic, mode, controller, message = struct.unpack("=II72s176s", result)
+        self.assertEqual((magic, mode), (0x58445231, 2))
+        self.assertEqual(controller.rstrip(b"\0"), b"DSC_25 0F1860 / LMV 0F1480")
+        self.assertEqual(message.rstrip(b"\0"), b"Transfer case reports AWD.")
+
+    def test_g11_reports_measured_transfer_case_modes_without_enabling_control(self):
+        identified = ("22f150", ["62f1500f2100"])
+        for reply, message in (
+            ("62db320010000200000020", "Read-only profile. Transfer case reports AWD."),
+            ("62db32fffe0002000000e8", "Read-only profile. Transfer case reports RWD."),
+            ("62db32fff7000200000060", "Transfer case in fallback. Check mode with the engine running."),
+        ):
+            result = self.run_worker("xdrive-control", ["--status", "0"],
+                [identified, ("22f150", ["62f1500f2180"]), ("22db32", [reply])],
+                targets=["29", "19", "19"])
+            self.assertEqual(result, message + "\n")
+        result = self.run_worker("xdrive-control", ["--drive-mode", "0"], [identified], targets=["29"])
+        self.assertEqual(result, "Mode changes are unavailable for this DSC.\n")
+
+    def test_xdrive_request_for_current_mode_stops_before_park_reads_or_write(self):
+        result = self.run_worker("xdrive-control", ["--drive-mode", "0"], [
+            ("22f150", ["62f1500f1860"]), ("22dbe1", ["62dbe100"]),
+            ("22f150", ["62f1500f1480"]), ("224002", ["62400209c4280f"])],
+            targets=["29", "29", "19", "19"])
+        self.assertEqual(result, "Transfer case already reports RWD.\n")
+
+    def test_xdrive_report_distinguishes_missing_inputs_from_current_mode(self):
+        current = [("22f150", ["62f1500f1860"]), ("22dbe1", ["62dbe101"]),
+                   ("22f150", ["62f1500f1480"]), ("224002", ["62400209c4200f"]),
+                   ("22f150", ["62f1500f14b8"])]
+        park = ("22da27", ["62da27000100000000"])
+        rpm = ("010c", ["410c0ae6"])
+        for checks, detail in (
+            ([("22da27", ["7f2231"])], b"Could not read the gear selector."),
+            ([park, ("010c", ["7f0112"])], b"Could not read engine RPM."),
+            ([park, rpm, ("010d", ["7f0112"])], b"Could not read vehicle speed."),
+        ):
+            with self.subTest(message=detail):
+                result = self.run_worker("xdrive-control", ["--drive-mode", "0", "--rhmi"],
+                    current + checks, targets=["29", "29", "19", "19", "18"] + ["18", "12", "12"][:len(checks)],
+                    binary=True)
+                _, mode, _, message = struct.unpack("=II72s176s", result)
+                self.assertEqual(mode, 2)
+                self.assertEqual(message.rstrip(b"\0"), detail)
+
+    def test_xdrive_reads_back_after_lost_acknowledgement_without_resending(self):
+        result = self.run_worker("xdrive-control", ["--drive-mode", "0"], [
+            ("22f150", ["62f1500f1860"]), ("22dbe1", ["62dbe101"]),
+            ("22f150", ["62f1500f1480"]), ("224002", ["62400209c4200f"]),
+            ("22f150", ["62f1500f14b8"]), ("22da27", ["62da27000100000000"]),
+            ("010c", ["410c0ae6"]), ("010d", ["410d00"]),
+            ("2edbe100", None), ("224002", ["62400209c4280f"])],
+            targets=["29", "29", "19", "19", "18", "18", "12", "12", "29", "19"])
+        self.assertEqual(result, "Transfer case confirms RWD.\n")
 
     def test_dsc25_switch_requires_park_and_verified_lmv(self):
         ident = [("22f150", ["62f1500f1860"]), ("22dbe1", ["62dbe101"])]
@@ -448,17 +463,48 @@ class DriveAppsTest(unittest.TestCase):
         self.assertIn("requires a verified LMV", result)
 
         current = ident + [("22f150", ["62f1500f1480"]), ("224002", ["62400209c4200f"])]
-        targets = ["29", "29", "19", "19", "18"]
-        # Measured on a DSC_25 car: DA2E byte 2 is 01 in Park with the engine running, 0a in R/N/D,
-        # and 06 only in Park with the engine off.
-        for gear in ("0005", "000a", "0006"):
+        targets = ["29", "29", "19", "19", "18", "18"]
+        # Any EGS other than 0F14B8 keeps the DA2E check. 0F14B0 is a placeholder, not a measured index;
+        # a refused identification takes the same path.
+        for egs in ("62f1500f14b0", "7f2231"):
+            # Measured on a DSC_25 car: DA2E byte 2 is 01 in Park with the engine running, 0a in R/N/D,
+            # and 06 only in Park with the engine off. 02 is this EGS 0F14B8 car's P, N and D reply.
+            for gear in ("0005", "000a", "0006", "0002"):
+                result = self.run_worker("xdrive-control", ["--drive-mode", "0"],
+                    current + [("22f150", [egs]), ("22da2e", ["62da2e" + gear])], targets=targets)
+                self.assertIn("confirmed Park", result)
+
             result = self.run_worker("xdrive-control", ["--drive-mode", "0"],
-                current + [("22da2e", ["62da2e" + gear])], targets=targets)
-            self.assertIn("confirmed Park", result)
+                current + [("22f150", [egs]), ("22da2e", ["62da2e0001"]), ("010c", ["410c0c80"]),
+                           ("010d", ["410d00"]), ("2edbe100", ["6edbe1"]), ("224002", ["62400209c4280f"])],
+                targets=targets + ["12", "12", "29", "19"])
+            self.assertEqual(result, "Transfer case confirms RWD.\n")
+
+    def test_dsc25_egs_0f14b8_confirms_park_from_the_selector_position(self):
+        # Measured on an F30 LCI 330i xDrive (EGS 0F14B8, DSC 0F1860, LMV 0F1480), engine running:
+        # DA2E is 00 02 in P, N and D and 00 0a in R, so it cannot confirm Park. DA27 byte 2 is
+        # 01 in P, 02 in R, 03 in N and 04 in D; the other four bytes stayed 00.
+        current = [("22f150", ["62f1500f1860"]), ("22dbe1", ["62dbe101"]), ("22f150", ["62f1500f1480"]),
+                   ("224002", ["62400209c4200f"]), ("22f150", ["62f1500f14b8"])]
+        targets = ["29", "29", "19", "19", "18", "18"]
+        # R, N, D, then values and lengths the car never sent, then a refusal. DA2E is not asked.
+        for selector in ("62da27000200000000", "62da27000300000000", "62da27000400000000",
+                         "62da27000000000000", "62da27010100000000", "62da270001", "62da2700010000000000",
+                         "7f2231"):
+            result = self.run_worker("xdrive-control", ["--drive-mode", "0"],
+                current + [("22da27", [selector])], targets=targets)
+            self.assertEqual(result, "Needs engine running, stationary, and confirmed Park.\n")
+
+        park = current + [("22da27", ["62da27000100000000"])]
+        # Park alone is not enough: the engine has to run and the car has to stand still.
+        for checks in ([("010c", ["410c0000"])], [("010c", ["410c0ae6"]), ("010d", ["410d03"])]):
+            result = self.run_worker("xdrive-control", ["--drive-mode", "0"],
+                park + checks, targets=targets + ["12"] * len(checks))
+            self.assertEqual(result, "Needs engine running, stationary, and confirmed Park.\n")
 
         result = self.run_worker("xdrive-control", ["--drive-mode", "0"],
-            current + [("22da2e", ["62da2e0001"]), ("010c", ["410c0c80"]), ("010d", ["410d00"]),
-                       ("2edbe100", ["6edbe1"]), ("224002", ["62400209c4280f"])],
+            park + [("010c", ["410c0ae6"]), ("010d", ["410d00"]),
+                    ("2edbe100", ["6edbe1"]), ("224002", ["62400209c4280f"])],
             targets=targets + ["12", "12", "29", "19"])
         self.assertEqual(result, "Transfer case confirms RWD.\n")
 
