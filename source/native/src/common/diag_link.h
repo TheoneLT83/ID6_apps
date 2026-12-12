@@ -15,6 +15,7 @@ struct diag_link {
     int fd, lock;                     /* HSFZ connection and lease lock, -1 when closed */
     int on_most, most_usable, lost, gauge_most_lock;
     int hsfz_seen;                    /* HSFZ has connected: never switch to MOST */
+    int scan_lan;                     /* scan the internal /24 for the gateway when no ENET cable (xDrive only) */
     unsigned hsfz_fails;              /* failed HSFZ connects in a row */
     uint64_t retry_at, lease_until, most_retry_at;
     uint64_t most_yield_until;        /* a loop worker on MOST waits until then before its next request */

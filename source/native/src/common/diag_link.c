@@ -362,7 +362,8 @@ int diag_link_up(struct diag_link *l) {
     if (l->cfg.host && now >= l->retry_at) {
         if (session) l->lock = reserve_gateway();
         if (!session || l->lock >= 0) {
-            l->fd = diag_hsfz_connect_any(l->cfg.host, l->cfg.port);
+            l->fd = l->scan_lan ? diag_hsfz_connect_any(l->cfg.host, l->cfg.port)
+                                : diag_hsfz_connect(l->cfg.host, l->cfg.port);
             l->hsfz_fails = l->fd < 0 ? l->hsfz_fails+1 : 0;
             if (l->fd >= 0) l->hsfz_seen = 1;
             if (l->fd < 0 && session) {

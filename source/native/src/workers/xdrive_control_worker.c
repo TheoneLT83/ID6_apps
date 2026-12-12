@@ -37,6 +37,7 @@ int main(int argc, char **argv)
     struct diag_link link;
     diag_link_signals();
     diag_link_init(&link, &cfg);
+    link.scan_lan = 1;   /* no ENET cable: find the gateway by scanning the car's internal /24 */
     if (!diag_link_reserve_oneshot(&link)) set_message(&report, "Diagnostics busy. Try again.");
     else if (!diag_link_up(&link)) set_message(&report, "Diagnostic gateway unavailable.");
     else xdrive_control(&link, &request, &report);
