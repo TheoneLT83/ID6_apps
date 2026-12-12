@@ -1,0 +1,12 @@
+PROBE Vehicle data on MOST (read-mostly; guard on). Listen 2 s, then Get + Notification for 8 functions, listen again, clear.
+MOST +1 ms 05.00.CD0 op C src 0100 dst FFFF len 2 0C80
+MOST +2 ms 05.00.621 op C src 0100 dst FFFF len 2 0000
+PROBE client 0x00000011 device 0x0123; registry received, 2 entries; Vehicle 05.00 listed at 0x0100
+PROBE phase listen (nothing sent on MOST): 2 s
+PROBE summary: 05.00 functions seen 2, messages logged 2, not logged 0
+FUNC 05.00.CD0 op C count 1 over 0 ms (about 0 per s) first 0C80 last 0C80
+FUNC 05.00.621 op C count 1 over 0 ms (about 0 per s) first 0000 last 0000
+PROBE other MOST traffic: 1 messages
+OTHER 06.F0 count 1
+CD0 vs OBD rpm: no pairs (CD0 not seen, or no OBD reading)
+PROBE done
