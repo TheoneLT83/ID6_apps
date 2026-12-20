@@ -1,30 +1,39 @@
 # iDriveDeck
+if not using OBD with gauges, allow 5 seconds for fallback to initiate and gauges to load!!!
 
 Vehicle gauges, tuning controls, diagnostics, and more under **My Vehicle** on BMW NBT Evo ID6 and EntryNav2.
 
-[Download v0.7.19 for macOS or Windows](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.19) · [Installation guide](Installer.md) · [Change notes](CHANGELOG.md)
+Videos of the latest update can be found on Instagram at [@b58devkev](https://www.instagram.com/b58devkev/).
+
+[Download v0.8.0 for macOS or Windows](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.8.0) · [Installation guide](Installer.md) · [Change notes](CHANGELOG.md)
 
 ## NBT Evo ID6
 
-Choose **NBT Evo** in the desktop installer. **Install** gives you the standard iDrive menus. **Install full-screen apps** gives each app its own entry under **My Vehicle**. Open an entry to go directly to its full-screen dashboard. Turn the iDrive knob to highlight a control and press it to select.
+Choose **NBT Evo** in the desktop installer. **Install full-screen apps** gives each app its own entry under **My Vehicle**. Open an entry to go directly to its full-screen dashboard. Turn the iDrive knob to highlight a control and press it to select.
 
-Full-screen mode detects 800 × 480, 960 × 480, 1280 × 480, 1440 × 540 or 1920 × 720 and uses the matching layout. The bundle includes BoostDeck, ShiftDeck, WarmDeck, LaunchDeck, Engine Fault Codes, Road Jet, BEAMer and your choice of MHD+ Suite, Bootmod3 Suite, or MG Flasher. HybridDeck and experimental xDrive Control are optional.
+Full-screen mode detects 800 × 480, 960 × 480, 1280 × 480, 1440 × 540 or 1920 × 720 and uses the matching layout. The bundle includes BoostDeck, ShiftDeck, WarmDeck, LaunchDeck, Engine Fault Codes, Road Jet, BEAMer and your choice of MHD+ Suite, Bootmod3 Suite, or MG Flasher. HybridDeck, xDrive Control, iDrive Appearance, SportDeck, and DPFDeck are optional.
 
-| Bootmod3 Suite | MG Flasher |
-| --- | --- |
-| ![Bootmod3 Suite full-screen on ID6](images/bootmod3-fullscreen.png) | ![MG Flasher full-screen on an 800 × 480 ID6 display](images/mg-flasher-fullscreen.png) |
+Full-screen NBT Evo gauges use three data sources where available. Automatic diagnostic fallback uses Ethernet (HSFZ) and MOST. BMW Car Data Service supplies available RPM, road speed, oil and coolant temperatures, torque, acceleration and hybrid battery charge when diagnostics do not provide them. Supported readings depend on the app and vehicle.
 
-## EntryNav2 (early beta)
+### New NBT Evo apps and phone options
 
-The same macOS and Windows installer now includes 12 native EntryNav2 menus. Choose **EntryNav2 (early beta)** and enter the head unit IP and its existing SSH password over wired ENET. The installer selects matching builds for W2408C1R, Q2051B1R and C1643D1R, with a beta fallback for unrecognized framework pairs. EntryNav2 uses the native iDrive view under **My Vehicle** on 1280 × 480 or 6.5-inch 800 × 480 displays. Select the panel size in the installer.
+- **iDrive Appearance** controls snow and rain across iDrive menus and has separate 20-color palettes for the factory UI and iDriveDeck. Install it to change the shared app accent. Choose from Default, CarPlay Style, Frutiger and HUD Minimal themes. Its parent menu includes **Restart iDrive**.
+- **SportDeck** displays vehicle performance data, including a G-force plot. Available readouts depend on the vehicle.
+- **DPFDeck** displays particulate-filter readings and regeneration status on supported diesel engines.
+- **HUD-Deck** adds a configurable factory HUD tachometer (Tach1), gear, shift indicators and country-selectable red light and speed camera alerts. The app selects a HUD renderer automatically for compatible F-series NBT Evo vehicles.
+- **CarPlayDeck** adds CarPlay navigation settings for compatible MOST and Ethernet clusters and head-up displays, with cluster maps or extended guidance on matching NBT Evo firmware, and optical MOST guidance on compatible EntryNav2 systems.
 
-The available apps include BoostDeck, ShiftDeck, WarmDeck, LaunchDeck, HybridDeck, Engine Fault Codes, Road Jet, BEAMer, MHD+ Suite, Bootmod3 Suite, MG Flasher, and experimental xDrive Control. Vehicle data and tuning functions depend on the corresponding ECU and tune.
+## EntryNav2
+
+The same macOS and Windows installer now includes 12 native EntryNav2 menus. Choose **EntryNav2** and enter the head unit IP and its existing SSH password over wired ENET. The installer selects matching builds for W2408C1R, Q2051B1R and C1643D1R, with a reference fallback for unrecognized framework pairs. The native layouts under **My Vehicle** automatically fit the detected display. The 1280 × 480, 800 × 480 and 1440 × 540 layouts use the measured native app area and corresponding panel estimates.
+
+The available apps include BoostDeck, ShiftDeck, WarmDeck, LaunchDeck, HybridDeck, Engine Fault Codes, Road Jet, BEAMer, MHD+ Suite, Bootmod3 Suite, MG Flasher, and xDrive Control. Vehicle data and tuning functions depend on the corresponding ECU and tune. EntryNav2 uses BMW Car Data Service for supported RPM, speed, coolant, oil temperature and hybrid charge readings when diagnostic data is unavailable.
 
 ## Replacing older apps and future updates
 
-The new installer backs up and removes the previous iDriveDeck or ID6Apps menus that it manages, then installs your selected set. Select every app you want to keep. Record the backup location and restart iDrive after installation. HUD Gauges is retired from the installer.
+The new installer backs up and removes the previous iDriveDeck or ID6Apps menus that it manages, then installs your selected set. Select every app you want to keep. Record the backup location and restart iDrive after installation.
 
-Full-screen ID6 adds **My Vehicle → ID6 App Updates**. That menu will be used for future signed USB app updates. Use the desktop installer for this release.
+Select **ID6 App Updates** in the desktop installer to expose **My Vehicle → ID6 App Updates**. After that, select a signed USB app pack from the release, copy its `ID6Apps.update` to a FAT32 drive, and choose **Install new apps** or **Update installed apps**. The ARM/QNX installation transaction was tested in an emulator. Physical USB insertion still needs vehicle validation.
 
 [Build and release source](source/docs/RELEASE-BUILD.md) covers the standard NBT Evo apps, full-screen apps, and EntryNav2 ports.
 
@@ -40,74 +49,73 @@ Full-screen ID6 adds **My Vehicle → ID6 App Updates**. That menu will be used 
 - **HybridDeck** displays plug-in hybrid battery charge, health, power, voltage, current, and temperatures. [HybridDeck package](packages/hybriddeck.zip)
 - **MG Flasher** offers map slots, burble slots, and Max Cooling. [MG Flasher package](packages/mgflasher.zip)
 - **Bootmod3 Suite** is a control menu for compatible CustomROM tunes. It offers four map slots, exhaust flap control, Active Sound, and burble presets.
-- **xDrive Control (experimental)** temporarily selects rear-wheel drive on supported DSC versions. Mode changes require confirmed Park and zero speed. The F-series DSC_25 (0F1860) with LMV 0F1480 requires the engine running. The supported G-series DSCs require the engine off. See the [compatibility notes](source/docs/COMPATIBILITY.md#xdrive-control-experimental).
+- **xDrive Control** temporarily selects rear-wheel drive on supported DSC versions. Mode changes require confirmed Park and zero speed. The F-series DSC_25 (0F1860) with LMV 0F1480 requires the engine running. The supported G-series DSCs require the engine off. See the [compatibility notes](source/docs/COMPATIBILITY.md#xdrive-control).
 - **Engine Fault Codes** reads engine/DME fault codes and shows descriptions when available. After a confirmed clear, it rereads the fault memory and reports codes that remain. Park with ignition on and the engine off before confirming a clear.
 - **Road Jet** uses throttle and steering to control the jet. It plays at up to 8 km/h (about 5 mph) and pauses when speed data is unavailable.
 - **BEAMer** offers Front, Rear, Both, and Insane patterns on supported lighting modules. It checks for a valid speed of 8 km/h (about 5 mph) or less before each lighting step.
 
-## Contributors and credits
-
-- **MG Flasher** branding in the tuning menu comes from [MG Flasher](https://mgflasher.com/).
-- **Ivan Hryhoriev** contributed the original WarmDeck prototype and warm-up dashboard design.
-- **EntryNav2** builds draw on the MIT-licensed [EntryNav-Apps project](https://github.com/CallMeLewis/EntryNav-Apps).
-- **NBT-AAD** by nanaisu supplied the QNX Screen interface used by the full-screen renderer. [NBT-AAD source and license](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-
 ## iDrive menus
 
-### General menus
+These screenshots were captured in an emulator. The highlight displays normally on the car's iDrive screen.
+
+The snow images preview the app's snow effect over emulator captures.
+
+### iDrive Appearance
 
 <table>
   <tr>
-    <td><img src="images/boostdeck-circular-gauges.png" alt="BoostDeck with larger circular gauges" width="300"><br>BoostDeck circular gauges</td>
-    <td><img src="images/hybriddeck.png" alt="HybridDeck showing high-voltage battery health and other readings" width="300"><br>HybridDeck</td>
+    <td width="50%"><a href="images/v0.7.20/idrive-main-menu-green.png"><img src="images/v0.7.20/idrive-main-menu-green.png" alt="iDrive main menu in green" width="360"></a><br>iDrive main menu in green</td>
+    <td width="50%"><a href="images/v0.7.20/idrive-main-menu-snow.png"><img src="images/v0.7.20/idrive-main-menu-snow.png" alt="Snow over the iDrive main menu" width="360"></a><br>Snow over the iDrive main menu</td>
   </tr>
   <tr>
-    <td><img src="images/01-boostdeck.png" alt="BoostDeck on iDrive" width="300"><br>BoostDeck</td>
-    <td><img src="images/02-shiftdeck.png" alt="ShiftDeck on iDrive" width="300"><br>ShiftDeck</td>
+    <td width="50%"><a href="images/v0.7.20/idrive-appearance.png"><img src="images/v0.7.20/idrive-appearance.png" alt="iDrive Appearance" width="360"></a><br>iDrive Appearance</td>
+    <td width="50%"><a href="images/v0.7.20/idrive-appearance-snow.png"><img src="images/v0.7.20/idrive-appearance-snow.png" alt="Snow on in Appearance" width="360"></a><br>Snow on in Appearance</td>
   </tr>
   <tr>
-    <td><img src="images/10-launchdeck.png" alt="LaunchDeck ready for a 0–60 mph run" width="300"><br>LaunchDeck</td>
-    <td><img src="images/11-warmdeck.png" alt="WarmDeck showing the three temperature targets reached" width="300"><br>WarmDeck</td>
-  </tr>
-  <tr>
-    <td><img src="images/06-engine-fault-codes.png" alt="Engine Fault Codes on iDrive" width="300"><br>Engine Fault Codes</td>
-    <td><img src="images/07-road-jet.png" alt="Road Jet on iDrive" width="300"><br>Road Jet</td>
-  </tr>
-  <tr>
-    <td><img src="images/08-beamer.png" alt="BEAMer on iDrive" width="300"><br>BEAMer</td>
-    <td><img src="images/09-xdrive-control.png" alt="xDrive Control main menu" width="300"><br>xDrive Control (experimental)</td>
+    <td width="50%"><a href="images/v0.7.20/idrive-appearance-factory-ui.png"><img src="images/v0.7.20/idrive-appearance-factory-ui.png" alt="Factory UI palette" width="360"></a><br>Factory UI palette</td>
+    <td width="50%"><a href="images/v0.7.20/idrive-appearance-app-ui.png"><img src="images/v0.7.20/idrive-appearance-app-ui.png" alt="iDriveDeck UI palette" width="360"></a><br>iDriveDeck UI palette</td>
   </tr>
 </table>
 
-### MHD specific
+### Apps
 
 <table>
   <tr>
-    <td><img src="images/03-mhd-suite.png" alt="MHD+ Suite on iDrive" width="300"><br>MHD+ Suite</td>
-    <td><img src="images/04-exhaust-flap.png" alt="Exhaust Flap on iDrive" width="300"><br>Exhaust Flap</td>
+    <td width="50%"><a href="images/v0.7.20/boostdeck.png"><img src="images/v0.7.20/boostdeck.png" alt="BoostDeck" width="360"></a><br>BoostDeck</td>
+    <td width="50%"><a href="images/v0.7.20/boostdeck-circular-gauges.png"><img src="images/v0.7.20/boostdeck-circular-gauges.png" alt="BoostDeck - Circular gauges" width="360"></a><br>BoostDeck - Circular gauges</td>
   </tr>
   <tr>
-    <td><img src="images/05-max-cooling.png" alt="Max Cooling on iDrive" width="300"><br>Max Cooling</td>
+    <td width="50%"><a href="images/v0.7.20/shiftdeck.png"><img src="images/v0.7.20/shiftdeck.png" alt="ShiftDeck" width="360"></a><br>ShiftDeck</td>
+    <td width="50%"><a href="images/v0.7.20/warmdeck.png"><img src="images/v0.7.20/warmdeck.png" alt="WarmDeck" width="360"></a><br>WarmDeck</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="images/v0.7.20/launchdeck.png"><img src="images/v0.7.20/launchdeck.png" alt="LaunchDeck" width="360"></a><br>LaunchDeck</td>
+    <td width="50%"><a href="images/v0.7.20/sportdeck.png"><img src="images/v0.7.20/sportdeck.png" alt="SportDeck" width="360"></a><br>SportDeck</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="images/v0.7.20/hybriddeck.png"><img src="images/v0.7.20/hybriddeck.png" alt="HybridDeck" width="360"></a><br>HybridDeck</td>
+    <td width="50%"><a href="images/v0.7.20/dpfdeck.png"><img src="images/v0.7.20/dpfdeck.png" alt="DPFDeck" width="360"></a><br>DPFDeck</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="images/v0.7.20/engine-fault-codes.png"><img src="images/v0.7.20/engine-fault-codes.png" alt="Engine Fault Codes" width="360"></a><br>Engine Fault Codes</td>
+    <td width="50%"><a href="images/v0.7.20/road-jet.png"><img src="images/v0.7.20/road-jet.png" alt="Road Jet" width="360"></a><br>Road Jet</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="images/v0.7.20/beamer.png"><img src="images/v0.7.20/beamer.png" alt="BEAMer" width="360"></a><br>BEAMer</td>
+    <td width="50%"><a href="images/v0.7.20/xdrive-control.png"><img src="images/v0.7.20/xdrive-control.png" alt="xDrive Control" width="360"></a><br>xDrive Control</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="images/v0.7.20/mhd-suite.png"><img src="images/v0.7.20/mhd-suite.png" alt="MHD+ Suite" width="360"></a><br>MHD+ Suite</td>
+    <td width="50%"><a href="images/v0.7.20/bootmod3-suite.png"><img src="images/v0.7.20/bootmod3-suite.png" alt="Bootmod3 Suite" width="360"></a><br>Bootmod3 Suite</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="images/v0.7.20/mg-flasher.png"><img src="images/v0.7.20/mg-flasher.png" alt="MG Flasher" width="360"></a><br>MG Flasher</td>
+    <td width="50%"><a href="images/v0.7.20/id6-app-updates.png"><img src="images/v0.7.20/id6-app-updates.png" alt="ID6 App Updates" width="360"></a><br>ID6 App Updates</td>
   </tr>
 </table>
 
-### MG Flasher
+## Credits
 
-<table>
-  <tr>
-    <td><img src="images/mg-flasher-map-switcher.png" alt="MG Flasher map slot selection" width="300"><br>Map Switcher</td>
-  </tr>
-</table>
-
-### Bootmod3 specific
-
-<table>
-  <tr>
-    <td><img src="images/bootmod3-map-switcher.png" alt="Bootmod3 map switcher" width="300"><br>Map Switcher</td>
-    <td><img src="images/bootmod3-exhaust-flap.png" alt="Bootmod3 Exhaust Flap" width="300"><br>Exhaust Flap</td>
-  </tr>
-  <tr>
-    <td><img src="images/bootmod3-active-sound.png" alt="Bootmod3 Active Sound" width="300"><br>Active Sound</td>
-    <td><img src="images/bootmod3-burbles.png" alt="Bootmod3 Burbles" width="300"><br>Burbles</td>
-  </tr>
-</table>
+- [st1ng — CarPlay Advanced](https://github.com/st1ng/nbtevo-carplay-advanced). CarPlayDeck includes this project in the iDriveDeck installer for ease of installation for community members.
+- [ronpyvn — NBT Evo HUD Sport](https://github.com/ronpyvn/nbtevo-hud-sport) for the HUD work used in HUD-Deck.
+- I expanded HUD-Deck's red light and speed camera alerts and added the country database using worldwide OpenStreetMap data from [Speedcams.world](https://speedcams.world), together with official camera data. See [camera data and attribution](source/hud-deck/CAMERA-DATA.md).

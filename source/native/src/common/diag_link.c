@@ -328,6 +328,8 @@ static int open_most(struct diag_link *l) {
         else if (!strcmp(l->cfg.dsi_name, "shiftdeck")) gauge_port = SHIFT_MOST_PORT;
         else if (!strcmp(l->cfg.dsi_name, "launchdeck")) gauge_port = LAUNCH_MOST_PORT;
         else if (!strcmp(l->cfg.dsi_name, "warmdeck")) gauge_port = WARM_MOST_PORT;
+        else if (!strcmp(l->cfg.dsi_name, "sportdeck")) gauge_port = SPORT_MOST_PORT;
+        else if (!strcmp(l->cfg.dsi_name, "dpfdeck")) gauge_port = DPF_MOST_PORT;
     }
     if (gauge_port) {
         l->gauge_most_lock = gauge_bind(gauge_port);
@@ -357,12 +359,14 @@ int diag_link_up(struct diag_link *l) {
     uint64_t now = bd_mono_ms();
     if (l->on_most) return !l->lost;
     if (l->fd >= 0) return 1;
-    if (l->cfg.host && now >= l->retry_at) {
+    if (l->cfg.host && now >= l->retry_at &&
+        !(l->most_usable && l->cfg.transport != DIAG_HSFZ && now >= l->most_retry_at &&
+          l->hsfz_fails >= (oneshot ? 1u : (unsigned)LOOP_FAILS_TO_MOST))) {
         if (session) l->lock = reserve_gateway();
         if (!session || l->lock >= 0) {
-            l->fd = diag_hsfz_connect(l->cfg.host, l->cfg.port);
-            l->hsfz_fails = l->fd < 0 ? l->hsfz_fails+1 : 0;
-            if (l->fd >= 0) l->hsfz_seen = 1;
+            l->fd = l->internal_gateway ? diag_hsfz_connect_any(l->cfg.host, l->cfg.port)
+                                            : diag_hsfz_connect(l->cfg.host, l->cfg.port);
+            if (l->fd < 0) ++l->hsfz_fails;
             if (l->fd < 0 && session) {
                 release_gateway(&l->fd, &l->lock);
                 l->retry_at = bd_mono_ms()+DIAGNOSTIC_RETRY_MS;
@@ -370,8 +374,8 @@ int diag_link_up(struct diag_link *l) {
         }
     }
     if (l->fd >= 0) return 1;
-    /* Once HSFZ has connected, this process stays on it. */
-    if (l->most_usable && !l->hsfz_seen && l->cfg.transport != DIAG_HSFZ && diag_running &&
+    /* Automatic transport may fall back after repeated failures, including after reconnect. */
+    if (l->most_usable && l->cfg.transport != DIAG_HSFZ && diag_running &&
         now >= l->most_retry_at &&
         (!l->cfg.host || l->hsfz_fails >= (oneshot ? 1u : (unsigned)LOOP_FAILS_TO_MOST))) {
         int opened = open_most(l);
@@ -387,7 +391,7 @@ int diag_link_up(struct diag_link *l) {
     return 0;
 }
 
-/* Only DME 0x12 has been seen through the tunnel. Loop workers hold the lease for each request and step
+/* The MOST tunnel can address other ECUs for diagnostic reads. Loop workers hold the lease and step
  * aside when a waiter showed up; a one-shot worker already holds it for the run. */
 static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
                              const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
@@ -396,12 +400,15 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     enum most_rc rc;
     int lock = -1;
     if (l->lost) return -1;
-    if (!diag_running || ecu != MOST_ECU_DME || n == 0 || n > 16) return -3;
+    if (!diag_running || n == 0 || n > 16) return -3;
+    if (ecu > UINT8_MAX) return -3;
+    if (ecu != MOST_ECU_DME && uds[0] != 0x22 &&
+        !(l->cfg.transport == DIAG_AUTO_LIGHTING && ecu == 0x40)) return -3;
     if (l->cfg.kind == DIAG_LOOP) {
         pause_until(l->most_yield_until);   /* a yield does not count against the 300 ms */
         if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) return -3;
     }
-    rc = most_request_wait(MOST_ECU_DME, uds, n, reply, cap, &len,
+    rc = most_request_wait((uint8_t)ecu, uds, n, reply, cap, &len,
                            timeout_ms > MOST_WAIT_MIN_MS ? timeout_ms : MOST_WAIT_MIN_MS);
     if (lock >= 0) {
         char waiting;
@@ -419,15 +426,19 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
 int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
                       const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                       unsigned timeout_ms, unsigned *negative) {
+    int result;
     *negative = 0;
     if (l->on_most) return most_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
     if (l->fd < 0) return -1;
-    return diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+    result = diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
+    if (result >= 0 || result == -2) l->hsfz_fails = 0;
+    return result;
 }
 
 /* A one-shot worker keeps its lease for the run. */
 void diag_link_drop(struct diag_link *l) {
     if (l->on_most) return;
+    if (l->fd >= 0 && l->cfg.kind == DIAG_LOOP) ++l->hsfz_fails;
     if (l->cfg.kind == DIAG_ONESHOT) {
         if (l->fd >= 0) close(l->fd);
         l->fd = -1;

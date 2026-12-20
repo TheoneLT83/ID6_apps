@@ -35,6 +35,7 @@ type vehicleInput struct {
 }
 
 type inspection struct {
+	gatewayUnavailable                           bool
 	Version, Result, Fingerprint, Display, Touch string
 	Ready, CanRecover                            bool
 	screen                                       panel
@@ -145,6 +146,15 @@ func (r remote) run(cmd string, input []byte, limit int) ([]byte, error) {
 	return out.data.Bytes(), nil
 }
 
+func (r remote) runBundle(cmd string, input []byte, limit int) ([]byte, error) {
+	// A bundle trades many short commands for one stream. Budget extra time
+	// for a slow adapter in proportion to the expected bytes in both directions.
+	const bytesPerSecond = 128 << 10
+	seconds := (len(input) + limit + bytesPerSecond - 1) / bytesPerSecond
+	r.commandTimeout = max(r.commandTimeout, time.Duration(8+seconds)*time.Second)
+	return r.run(cmd, input, limit)
+}
+
 const appFramework = "libAppFramework.A.so"
 const coreFramework = "libCoreFramework.A.so"
 
@@ -209,8 +219,11 @@ func inspect(r remoteRunner, in vehicleInput, gatewayCheck func(string, string) 
 		*framework.hash = digest(raw)
 	}
 	result.pair = actual
-	display, err := r.run("LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib /opt/sys/bin/LayerManagerControl get screen 0", nil, 8192)
-	if err == nil {
+	const control = "LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib /opt/sys/bin/LayerManagerControl get "
+	layer, _ := r.run(control+"layer 0x80000000", nil, 8192)
+	result.screen = parsePanel(layerSize, layer)
+	if !result.screen.supported() {
+		display, _ := r.run(control+"screen 0", nil, 8192)
 		result.screen = readPanel(display)
 	}
 	result.Display = result.screen.String()
@@ -220,16 +233,16 @@ func inspect(r remoteRunner, in vehicleInput, gatewayCheck func(string, string) 
 			result.Result = "Choose a bundled display resolution."
 			return result
 		}
-		if result.screen != (panel{}) && result.screen != selected {
+		if result.screen.supported() && result.screen != selected {
 			result.Result = "The manual resolution differs from the active iDrive resolution. Choose the detected resolution or use Automatic."
 			return result
 		}
 		result.screen = selected
 		result.Display = result.screen.String() + " (manual selection)"
 
-	} else if !result.screen.automatic() {
-		result.Result = "Choose the known iDrive resolution manually, then check compatibility again."
-		return result
+	} else if !result.screen.supported() {
+		result.screen = panel{800, 480}
+		result.Display += " · using compact layout"
 	}
 	coding, _ := r.run(`for f in /var/opt/conn/carplay/carplay.ini /fs/sda1/opt/conn/carplay/carplay.ini; do if test -r "$f"; then sed -n '/^#Coded is:/p' "$f"; break; fi; done`, nil, 1024)
 	result.Touch = "Touch coding unknown. Use the iDrive controller to navigate."
@@ -242,11 +255,8 @@ func inspect(r remoteRunner, in vehicleInput, gatewayCheck func(string, string) 
 	}
 	if !in.WiFi {
 		hu, err := gatewayCheck(in.Local, in.Gateway)
-		if err != nil {
-			result.Result = "Could not reach the diagnostic gateway on port 6801. Check the gateway IP and ENET connection."
-			return result
-		}
-		if hu != "" && hu != in.Head && !in.Split && !isStandardHeadPair(hu, in.Head) {
+		result.gatewayUnavailable = err != nil
+		if err == nil && hu != "" && hu != in.Head && !in.Split && !isStandardHeadPair(hu, in.Head) {
 			result.Result = "The gateway reports a different head unit IP. Check the ENET connection."
 			return result
 		}
@@ -257,7 +267,10 @@ func inspect(r remoteRunner, in vehicleInput, gatewayCheck func(string, string) 
 	}
 	result.Result = "Frameworks matched. The selected apps are ready to stage."
 	if !approvedFrameworkPair(actual) {
-		result.Result = "Early beta: this framework pair has no approved runtime profile. Installation is available; menu loading may differ."
+		result.Result = "Unverified firmware: this framework pair has no approved runtime profile. Installation is available; menu loading may differ."
+	}
+	if result.gatewayUnavailable {
+		result.Result += " The gateway did not answer. Apps that use ENET diagnostics need a reachable gateway."
 	}
 	result.Ready = true
 	return result
@@ -280,6 +293,10 @@ var apps = []plugin{
 	{"LaunchDeck", "shift-deck-qnx", "120"},
 	{"WarmDeck", "warmdeck-collector-qnx", "115"},
 	{"HybridDeck", "hybriddeck-collector-qnx", "117"},
+	{"DeckAppearance", "deck-snow-qnx", "243"},
+	{"SportDeck", "sportdeck-collector-qnx", "244"},
+	{"DPFDeck", "dpfdeck-collector-qnx", "123"},
+	{"HUDDeck", "hud-sportbar-qnx", "249"},
 }
 
 var fullscreenApps = []plugin{
@@ -299,6 +316,70 @@ var fullscreenCompanions = []plugin{
 	{"ID6FullMgFlasher", "mgflasher-qnx", "240"},
 	{"ID6FullXDriveControl", "xdrive-control-qnx", "241"},
 	{"ID6FullHybridDeck", "hybriddeck-collector-qnx", "242"},
+	{"ID6FullSportDeck", "sportdeck-collector-qnx", "246"},
+	{"ID6FullDPFDeck", "dpfdeck-collector-qnx", "247"},
+	{"ID6FullDeckAppearance", "deck-snow-qnx", "248"},
+	{"HUDDeck", "hud-sportbar-qnx", "249"},
+}
+
+const runtimeMarker = "ID6LibraryLab.runtime"
+const runtimeMarkerValue = "idrivedeck-runtime-v1"
+const runtimeTransaction = "@runtime"
+
+func (p plugin) runtimeOnly() bool {
+	return p.name == "ID6LibraryLab" && p.connector == ""
+}
+
+func visibleMenuCount(selection []plugin) int {
+	count := 0
+	for _, app := range selection {
+		if !app.runtimeOnly() {
+			count++
+		}
+	}
+	return count
+}
+
+// Map the explicitly selected menu names to the corresponding full-screen variants.
+// The shared renderer is a dependency, and its menu is exposed only if requested.
+func fullScreenSelection(requested []plugin) ([]plugin, error) {
+	selected, err := fullScreenRemoval(requested)
+	if err != nil {
+		return nil, err
+	}
+	runtime := fullscreenApps[0]
+	runtime.connector = ""
+	var selection []plugin
+	for _, app := range selected {
+		if app.name == runtime.name {
+			runtime = app
+		} else {
+			selection = append(selection, app)
+		}
+	}
+	return append([]plugin{runtime}, selection...), nil
+}
+
+func fullScreenRemoval(requested []plugin) ([]plugin, error) {
+	if len(requested) == 0 {
+		return nil, errors.New("Choose at least one available menu.")
+	}
+	available := append(append([]plugin(nil), fullscreenApps...), fullscreenCompanions...)
+	var selection []plugin
+	for _, app := range requested {
+		found := false
+		for _, candidate := range available {
+			if candidate.name == "ID6Full"+app.name || (app.name == "ID6LibraryLab" || app.name == "HUDDeck") && candidate.name == app.name {
+				selection = append(selection, candidate)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("no full-screen version available for %s", app.name)
+		}
+	}
+	return selection, nil
 }
 
 var fullscreenReplacedMenus = []plugin{
@@ -306,7 +387,6 @@ var fullscreenReplacedMenus = []plugin{
 	{"EngineCodes", "", "102"}, {"RoadJet", "", "217"}, {"BEAMer", "", "218"},
 	{"LaunchDeck", "", "120"}, {"WarmDeck", "", "115"}, {"ExhaustFlap", "", "120"},
 	{"AppUpdates", "", "121"},
-	{"HudTest", "", "107"},
 	{"ID6AirPlayLab", "", "230"},
 }
 
@@ -319,6 +399,13 @@ func replacedMenuBackups(r remoteRunner, selection []plugin, replaceAll bool) ([
 	for _, app := range selection {
 		if app.name == "ID6LibraryLab" {
 			candidates = append(candidates, fullscreenReplacedMenus...)
+			break
+		}
+	}
+	for _, app := range selection {
+		if app.name == "HUDDeck" {
+			candidates = append(candidates,
+				plugin{name: "HUDPlus"}, plugin{name: "ShiftLight"}, plugin{name: "ExtendedHUD"})
 			break
 		}
 	}
@@ -337,20 +424,12 @@ func replacedMenuBackups(r remoteRunner, selection []plugin, replaceAll bool) ([
 }
 
 func (p plugin) fullscreen() bool {
-	return p.name == "ID6LibraryLab" || strings.HasPrefix(p.name, "ID6Full")
-}
-
-func checkAppLayouts(screen panel, selection []plugin) error {
-	for _, app := range selection {
-		if (app.name == "RoadJet" || app.name == "BEAMer") && screen != (panel{1280, 480}) {
-			return fmt.Errorf("%s currently requires a 1280 × 480 iDrive display", app.name)
-		}
-	}
-	return nil
+	return p.name == "ID6LibraryLab" || p.name == "HUDDeck" || strings.HasPrefix(p.name, "ID6Full")
 }
 
 func (p plugin) usesImages() bool {
-	return !p.fullscreen()
+	_, err := fs.Stat(bundled, "payload/"+p.name+"/"+p.name+"_ALL_Images.zip")
+	return err == nil
 }
 
 func (p plugin) executables() []string {
@@ -362,6 +441,12 @@ func (p plugin) executables() []string {
 		return nil
 	}
 
+	if p.name == "HUDDeck" {
+		return []string{p.worker, "shift-deck-qnx", "hud-f15.so", "hud-f30.so", "hud-sport.so", "hud-auto.sh"}
+	}
+	if p.name == "DeckAppearance" || p.name == "ID6FullDeckAppearance" {
+		return []string{p.worker, "deck-accent-qnx"}
+	}
 	if p.name == "MhdMaps" {
 		return []string{p.worker, "exhaust-flap-worker-qnx"}
 	}
@@ -404,7 +489,7 @@ func checkConnectorsReplacing(r remoteRunner, replaced []string, selection ...pl
 			return fmt.Errorf("could not validate existing manifest %s", path)
 		}
 		for _, app := range selection {
-			if strings.TrimSpace(m.Connector) == app.connector && (m.Name != app.name || path != root+"/Plugins/"+app.name+"/"+app.name+".manifest") {
+			if app.connector != "" && strings.TrimSpace(m.Connector) == app.connector && (m.Name != app.name || path != root+"/Plugins/"+app.name+"/"+app.name+".manifest") {
 				return fmt.Errorf("connector %s is already used by %s", app.connector, path)
 			}
 		}
@@ -443,9 +528,6 @@ func installReplacing(r remoteRunner, gateway string, screen panel, recoverLock,
 	}
 	if !screen.supported() {
 		return "", errors.New("no supported display layout was selected")
-	}
-	if err := checkAppLayouts(screen, selection); err != nil {
-		return "", err
 	}
 	lockCheck := "if test -e " + installLock + " || test -L " + installLock + "; then echo locked; fi"
 	lock, err := r.run(lockCheck, nil, 512)
@@ -491,16 +573,29 @@ func installReplacing(r remoteRunner, gateway string, screen panel, recoverLock,
 			return tx, &blockedInstall{report: report}
 		}
 	}
-	verifyFiles := make(map[string][]byte)
+	var beforeUpload strings.Builder
+	var transfer []installFile
+	layout := screen.layout()
+	width := screen.layoutWidth()
+	beforeUpload.WriteString(emptyDirectoryScript)
 	for _, app := range selection {
 		stage := tx + "/new-" + app.name
+		mode := fitControls
+		if app.fullscreen() {
+			mode = fitHorizontal
+		}
+		if app.name == "DeckAppearance" {
+			// The picker fits the iDrive list pane on wide and compact panels.
+			mode = fitPreview
+		}
 		live := root + "/Plugins/" + app.name
 		path := live + "/" + app.name + ".manifest"
-		check := emptyDirectoryScript + "test ! -L " + live + " && { test ! -e " + live +
-			" || empty_directory " + live + " || { test ! -L " + path + " && test -f " + path + "; }; }"
-		if _, err := r.run(check+" && umask 022 && mkdir "+stage, nil, 512); err != nil {
-			return tx, fmt.Errorf("could not prepare %s staging directory: %w", app.name, err)
+		owned := "test ! -L " + path + " && test -f " + path
+		if app.name == "ID6LibraryLab" {
+			owned = "{ " + owned + "; } || { " + runtimeMarkerCheck(live) + "; }"
 		}
+		fmt.Fprintf(&beforeUpload, "test ! -L %s && { test ! -e %s || empty_directory %s || { %s; }; } && umask 022 && mkdir %s || exit 1\n",
+			live, live, live, owned, stage)
 		files, err := fs.ReadDir(bundled, "payload/"+app.name)
 		if err != nil {
 			return tx, err
@@ -514,6 +609,15 @@ func installReplacing(r remoteRunner, gateway string, screen panel, recoverLock,
 		if app.usesImages() {
 			expected = append(expected, app.name+"_ALL_Images.zip")
 		}
+		if app.name == "HUDDeck" {
+			expected = append(expected, "cds.txt")
+			cameraFile := regexp.MustCompile(`^camera-[A-Z]{2}\.txt$`)
+			for _, file := range files {
+				if cameraFile.MatchString(file.Name()) {
+					expected = append(expected, file.Name())
+				}
+			}
+		}
 		for _, file := range files {
 			name := file.Name()
 			if !slices.Contains(expected, name) {
@@ -523,53 +627,61 @@ func installReplacing(r remoteRunner, gateway string, screen panel, recoverLock,
 			if err != nil {
 				return tx, err
 			}
-			if screen.compact() && (name == app.name+".xml" || name == app.name+"_ALL_Images.zip") {
-				data, err = bundled.ReadFile(fmt.Sprintf("payload/layouts/%dx%d/%s", screen.width, screen.height, name))
+			if width < wideLayoutWidth && (name == app.name+".xml" || name == app.name+"_ALL_Images.zip") {
+				switch {
+				case width == layout.layoutWidth():
+					data, err = bundled.ReadFile(fmt.Sprintf("payload/layouts/%dx%d/%s", layout.width, layout.height, name))
+				case name == app.name+".xml":
+					data = fitXML(data, width, mode)
+				default:
+					data, err = fitImages(data, width, mode)
+				}
 				if err != nil {
-					return tx, fmt.Errorf("missing bundled layout for %s: %w", app.name, err)
+					return tx, fmt.Errorf("could not fit %s to %s: %w", name, screen, err)
 				}
 			}
 			filesData[name] = data
 		}
 		if app.name == "ID6LibraryLab" {
 			filesData["screen-size.txt"] = []byte(fmt.Sprintf("%d %d\n", screen.width, screen.height))
-			filesData["panel.txt"] = []byte(fmt.Sprintf("%dx%d\n", screen.width, screen.height))
+			usbPanel := screen
+			if screen != (panel{1440, 540}) && screen != (panel{1920, 720}) {
+				usbPanel = screen.layout()
+			}
+			filesData["panel.txt"] = []byte(fmt.Sprintf("%dx%d\n", usbPanel.width, usbPanel.height))
+		}
+		if app.runtimeOnly() {
+			expected = slices.DeleteFunc(expected, func(name string) bool { return name == app.name+".manifest" })
+			filesData[runtimeMarker] = []byte(runtimeMarkerValue + "\n")
+			expected = append(expected, runtimeMarker)
 		}
 		for _, required := range expected {
 			if len(filesData[required]) == 0 {
-				return tx, errors.New("embedded payload is incomplete")
+				return tx, fmt.Errorf("embedded payload for %s is missing %s", app.name, required)
 			}
 		}
-		for name, data := range filesData {
-			path := stage + "/" + name
-			if _, err := r.run("umask 022; set -C; cat > "+path, data, 512); err != nil {
-				return tx, fmt.Errorf("could not upload %s: %w", name, err)
+		for _, name := range expected {
+			mode := uint32(0644)
+			if slices.Contains(executables, name) {
+				mode = 0755
 			}
-			read, err := r.run("cat "+path, nil, len(data)+1)
-			if err != nil || !bytes.Equal(read, data) {
-				return tx, fmt.Errorf("upload verification failed for %s", name)
-			}
-			verifyFiles[live+"/"+name] = data
+			transfer = append(transfer, installFile{app.name, name, filesData[name], mode})
 		}
-		for _, name := range executables {
-			if _, err := r.run("chmod 755 "+stage+"/"+name, nil, 512); err != nil {
-				return tx, fmt.Errorf("could not set execute permission on %s: %w", name, err)
-			}
-		}
+		transfer = append(transfer, installFile{app.name, "gateway-ip.txt", filesData["gateway-ip.txt"], 0644})
+	}
+	if _, err := r.run("/bin/sh -s", []byte(beforeUpload.String()), 512); err != nil {
+		return tx, fmt.Errorf("could not prepare the menu staging directories: %w", err)
+	}
+	if err := transferMenus(r, tx, transfer, true); err != nil {
+		return tx, err
 	}
 	// Keep the lock and rollback in one QNX shell. Pass the script over stdin
 	// so SSH only has to execute a short, fixed command.
 	if _, err := r.run("/bin/sh -s", publicationScriptWithBackups(tx, replaced, selection...), 1024); err != nil {
 		return tx, fmt.Errorf("publication was interrupted: %w", err)
 	}
-	for path, expected := range verifyFiles {
-		actual, err := r.run("cat "+path, nil, len(expected)+1)
-		if err != nil {
-			return tx, fmt.Errorf("could not read back published file %s: %w", path, err)
-		}
-		if !bytes.Equal(actual, expected) {
-			return tx, fmt.Errorf("published file differs from staged data: %s", path)
-		}
+	if err := transferMenus(r, tx, transfer, false); err != nil {
+		return tx, err
 	}
 	return tx, nil
 }
@@ -593,6 +705,33 @@ func uninstall(r remoteRunner, selection []plugin) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
+	// ID6 App Updates shares its directory with the renderer and its workers.
+	// Removing the menu keeps that runtime if other full-screen apps still use it.
+	preserveRuntime := false
+	if slices.Contains(names, "ID6LibraryLab:") {
+		var remaining []plugin
+		for _, app := range append(append([]plugin(nil), fullscreenApps[1:]...), fullscreenCompanions...) {
+			if !slices.Contains(selection, app) {
+				remaining = append(remaining, app)
+			}
+		}
+		installed, err := installedMenuBackups(r, remaining)
+		if err != nil {
+			return "", 0, err
+		}
+		if len(installed) > 0 {
+			live := root + "/Plugins/ID6LibraryLab"
+			visible, err := r.run("if test ! -L "+live+"/ID6LibraryLab.manifest && test -f "+live+"/ID6LibraryLab.manifest; then echo visible; fi", nil, 128)
+			if err != nil {
+				return "", 0, err
+			}
+			names = slices.DeleteFunc(names, func(name string) bool { return name == "ID6LibraryLab:" })
+			preserveRuntime = strings.TrimSpace(string(visible)) == "visible"
+			if preserveRuntime {
+				names = append(names, "ID6LibraryLab:"+runtimeTransaction)
+			}
+		}
+	}
 	if len(names) == 0 {
 		return "", 0, nil
 	}
@@ -607,11 +746,43 @@ func uninstall(r remoteRunner, selection []plugin) (string, int, error) {
 	if err := stageFileOps(r, tx); err != nil {
 		return tx, 0, err
 	}
+	if preserveRuntime {
+		if err := stageHiddenRuntime(r, tx); err != nil {
+			return tx, 0, err
+		}
+	}
 	moved, err := r.run("/bin/sh -s", menuTransactionScript(tx, names), 1024)
 	if err != nil {
 		return tx, 0, fmt.Errorf("uninstall was interrupted: %w", err)
 	}
-	return tx, len(strings.Fields(string(moved))), nil
+	count := len(strings.Fields(string(moved)))
+	if preserveRuntime {
+		count++
+	}
+	return tx, count, nil
+}
+
+// Stage a copy of the currently installed shared runtime, minus its visible menu
+// manifest. The normal transaction then backs up and replaces the original directory.
+func stageHiddenRuntime(r remoteRunner, tx string) error {
+	script := fmt.Sprintf(`live=%s/Plugins/ID6LibraryLab
+stage=%s/new-ID6LibraryLab
+ops=%s/%s
+test -d "$live" && test ! -L "$live" && test -f "$live/ID6LibraryLab.manifest" &&
+    test ! -L "$live/ID6LibraryLab.manifest" && test -x "$live/id6-library-fullscreen-qnx" &&
+    cp -R "$live" "$stage" &&
+    "$ops" move "$stage/ID6LibraryLab.manifest" "%s/disabled-ID6LibraryLab.manifest" &&
+    echo %s > "$stage/%s"
+`, root, tx, tx, fileOpsName, tx, runtimeMarkerValue, runtimeMarker)
+	if _, err := r.run("/bin/sh -s", []byte(script), 512); err != nil {
+		return fmt.Errorf("could not preserve the shared full-screen runtime: %w", err)
+	}
+	return nil
+}
+
+func runtimeMarkerCheck(live string) string {
+	marker := live + "/" + runtimeMarker
+	return "test ! -e " + live + "/ID6LibraryLab.manifest && test ! -L " + live + "/ID6LibraryLab.manifest && test ! -L " + marker + " && test -f " + marker + " && test \"$(cat " + marker + ")\" = " + runtimeMarkerValue
 }
 
 func installedMenuBackups(r remoteRunner, selection []plugin) ([]string, error) {
@@ -621,8 +792,11 @@ func installedMenuBackups(r remoteRunner, selection []plugin) ([]string, error) 
 		path := live + "/" + app.name + ".manifest"
 		cmd := emptyDirectoryScript + "test ! -L " + live + " || exit 1\n" +
 			"if test ! -e " + live + "; then exit 0; fi\n" +
-			"if empty_directory " + live + "; then echo empty; else " +
-			"test ! -L " + path + " && test -f " + path + " && echo manifest && cat " + path + "; fi"
+			"if empty_directory " + live + "; then echo empty; elif test ! -L " + path + " && test -f " + path + "; then echo manifest && cat " + path
+		if app.name == "ID6LibraryLab" {
+			cmd += "; elif " + runtimeMarkerCheck(live) + "; then echo runtime"
+		}
+		cmd += "; else exit 1; fi"
 		raw, err := r.run(cmd, nil, 65536)
 		if err != nil {
 			return nil, fmt.Errorf("could not verify %s: %w", app.name, err)
@@ -630,14 +804,25 @@ func installedMenuBackups(r remoteRunner, selection []plugin) ([]string, error) 
 		if len(raw) == 0 {
 			continue
 		}
-		if strings.TrimSpace(string(raw)) == "empty" {
+		if strings.TrimSpace(string(raw)) == "empty" || app.name == "ID6LibraryLab" && strings.TrimSpace(string(raw)) == "runtime" {
 			names = append(names, app.name+":")
 			continue
 		}
 		kind, body, _ := strings.Cut(string(raw), "\n")
 		var identity manifest
-		if err := xml.Unmarshal([]byte(body), &identity); strings.TrimSpace(kind) != "manifest" || err != nil ||
-			identity.Name != app.name || strings.TrimSpace(identity.Connector) != app.connector {
+		connector := app.connector
+		if app.runtimeOnly() {
+			connector = fullscreenApps[0].connector
+		}
+		err = xml.Unmarshal([]byte(body), &identity)
+		actualConnector := strings.TrimSpace(identity.Connector)
+		matchesConnector := actualConnector == connector
+		if connector == "" && (app.name == "HUDPlus" || app.name == "ShiftLight" || app.name == "ExtendedHUD") {
+			// Legacy HUD installers allocate their connector on the vehicle.
+			matchesConnector = regexp.MustCompile(`^[0-9]+$`).MatchString(actualConnector)
+		}
+		if strings.TrimSpace(kind) != "manifest" || err != nil ||
+			identity.Name != app.name || !matchesConnector {
 			return nil, fmt.Errorf("the manifest for %s does not match this installer", app.name)
 		}
 		names = append(names, app.name+":")
@@ -764,6 +949,9 @@ func publicationScriptWithBackups(tx string, replaced []string, selection ...plu
 	names := make([]string, 0, len(selection))
 	for _, app := range selection {
 		worker := app.worker
+		if app.runtimeOnly() {
+			worker = runtimeTransaction
+		}
 		if worker == "" {
 			worker = "-"
 		}
@@ -843,7 +1031,9 @@ for entry in $apps; do
             "$ops" move "$live" "$old" || fail "Could not back up $app."
             empty_directory "$old" || fail "$app changed while it was being backed up."
         else
-            test -d "$live" && test ! -L "$live/$app.manifest" && test -f "$live/$app.manifest" ||
+            test -d "$live" && { { test ! -L "$live/$app.manifest" && test -f "$live/$app.manifest"; } ||
+                { test "$app" = ID6LibraryLab && test ! -L "$live/ID6LibraryLab.runtime" && test -f "$live/ID6LibraryLab.runtime" &&
+                  test "$(cat "$live/ID6LibraryLab.runtime")" = idrivedeck-runtime-v1; }; } ||
                 fail "$app plugin path cannot be replaced."
             "$ops" move "$live" "$old" || fail "Could not back up $app."
         fi
@@ -857,6 +1047,12 @@ for entry in $apps; do
         continue
     fi
     "$ops" move "$stage" "$live" || fail "Could not publish $app."
+    if test "$worker" = "@runtime"; then
+        test "$app" = ID6LibraryLab && test ! -e "$live/$app.manifest" && test ! -L "$live/$app.manifest" &&
+            test "$(cat "$live/ID6LibraryLab.runtime")" = idrivedeck-runtime-v1 && test -x "$live/id6-library-fullscreen-qnx" ||
+            fail 'The shared runtime was not installed correctly.'
+        continue
+    fi
     test -f "$live/$app.manifest" || fail "Published $app is missing its manifest."
     if test "$worker" = "-"; then
         test -f "$live/lib$app.so" || fail "Published $app is missing its plugin library."

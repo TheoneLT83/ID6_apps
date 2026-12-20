@@ -87,7 +87,7 @@ func selectEntryRelease(r remoteRunner) (string, string, error) {
 			return profile.Version, observed, nil
 		}
 	}
-	return entryRelease, "Early beta fallback payload. Menu loading and vehicle functions need validation.\n" + observed, nil
+	return entryRelease, "Reference fallback payload. Menu loading and vehicle functions need validation.\n" + observed, nil
 }
 
 func entryNav(r remoteRunner, in request, selected []entryMenu, kernel []byte) (outcome, error) {
@@ -109,10 +109,24 @@ func entryNav(r remoteRunner, in request, selected []entryMenu, kernel []byte) (
 	}
 
 	folder := "payload/entrynav/"
-	display := "1280 × 480"
-	if in.DisplayResolution == "800x480" {
-		folder += "800x480/"
-		display = "800 × 480"
+	size := manualPanel(in.DisplayResolution)
+	display := size.String()
+	if in.DisplayResolution == "" {
+		output, _ := r.run("fbset -s 2>/dev/null || cat /sys/class/graphics/fb0/modes", nil, 2048)
+		size = parsePanel(framebuffer, output)
+		if !size.supported() {
+			output, _ = r.run("cat /sys/class/drm/card0-*/modes 2>/dev/null", nil, 2048)
+			size = parsePanel(framebuffer, output)
+		}
+		if size.supported() {
+			display = size.String() + " (detected)"
+		} else {
+			size = panel{800, 480}
+			display = "800 × 480 (compact fallback; display was not reported)"
+		}
+	}
+	if !size.supported() {
+		return outcome{}, errors.New("Choose Automatic or a landscape display resolution.")
 	}
 	data, err := bundled.ReadFile(folder + "SHA256.json")
 	if err != nil {
@@ -147,6 +161,12 @@ func entryNav(r remoteRunner, in request, selected []entryMenu, kernel []byte) (
 		archive, err := bundled.ReadFile(folder + filename)
 		if err != nil || digest(archive) != hashes[filename] {
 			return outcome{}, fmt.Errorf("EntryNav2 archive failed verification for %s.", app.name)
+		}
+		if size != (panel{1280, 480}) {
+			archive, err = fitEntryArchive(archive, size)
+			if err != nil {
+				return outcome{}, fmt.Errorf("could not fit %s to %s: %w", app.name, size, err)
+			}
 		}
 		if _, err := r.run("umask 077; set -C; cat > "+temporary+"/"+filename, archive, 1024); err != nil {
 			return outcome{}, err
@@ -196,7 +216,7 @@ func entryNav(r remoteRunner, in request, selected []entryMenu, kernel []byte) (
 				strings.Join(completed, ", "), app.name, err, strings.TrimSpace(string(report)), backup)
 		}
 	}
-	message := "EntryNav2 early beta installed: " + strings.Join(completed, ", ") + ". Layout: " + display + ". Restart iDrive while parked."
+	message := "EntryNav2 installed: " + strings.Join(completed, ", ") + ". Layout: " + display + ". Restart iDrive while parked."
 	if len(previouslyInstalled) != 0 {
 		message += " Backup on head unit: " + backup
 	}

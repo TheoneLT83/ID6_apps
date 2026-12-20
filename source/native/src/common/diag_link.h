@@ -6,7 +6,7 @@
 #include <signal.h>
 #include <stdint.h>
 
-enum { DIAG_AUTO, DIAG_HSFZ, DIAG_MOST };   /* transport */
+enum { DIAG_AUTO, DIAG_HSFZ, DIAG_MOST, DIAG_AUTO_LIGHTING };   /* transport */
 enum { DIAG_LOOP, DIAG_ONESHOT };           /* kind */
 struct diag_link_cfg { const char *host; unsigned port; int transport; int kind;
                        const char *dsi_name; int session; };
@@ -14,10 +14,10 @@ struct diag_link {
     struct diag_link_cfg cfg;
     int fd, lock;                     /* HSFZ connection and lease lock, -1 when closed */
     int on_most, most_usable, lost, gauge_most_lock;
-    int hsfz_seen;                    /* HSFZ has connected: never switch to MOST */
-    unsigned hsfz_fails;              /* failed HSFZ connects in a row */
+    unsigned hsfz_fails;              /* failed HSFZ connections or lost loop sessions */
     uint64_t retry_at, lease_until, most_retry_at;
     uint64_t most_yield_until;        /* a loop worker on MOST waits until then before its next request */
+    int internal_gateway;             /* set after init: HSFZ falls back to diag_hsfz_connect_any (xDrive) */
 };
 
 extern volatile sig_atomic_t diag_running;          /* cleared by SIGINT and SIGTERM */
