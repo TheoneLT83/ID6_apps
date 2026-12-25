@@ -1,5 +1,18 @@
 # Change notes
 
+## v0.8.1 (TheoneLT83 fork)
+
+- Merges iDriveDeck v0.8.1: HUD-Deck withdrawn after reported head-unit restart loops in v0.8.0, the bootloop recovery utility in the desktop installer, CarPlayDeck on the standard HUD-only integration.
+- Upstream code up to v0.8.1 stays MIT. Upstream's new LICENSE.md reserves reuse, modification and redistribution of iDriveDeck code published after that revision, so later upstream changes are not merged without the authors' written permission.
+
+## v0.8.1
+
+- Restores the v0.8.0 themes and individually selectable menus while withdrawing HUD-Deck.
+- Replacing installed menus retires HUD-Deck from the withdrawn release.
+- CarPlayDeck uses the standard NBT Evo HUD-only integration and restores startup recovery for interrupted starts. Directions are enabled from the menu after installation.
+- Fixes the EntryNav2 CarPlay bridge dependency on older glibc systems.
+- Includes the recovery operation for affected NBT Evo head units.
+
 ## v0.8.0 (TheoneLT83 fork)
 
 - Merges iDriveDeck v0.7.21, v0.7.22 and v0.8.0 (selectable menus, themes, HUD-Deck, CarPlayDeck, BMW Car Data Service telemetry, DSC_10 xDrive readback).

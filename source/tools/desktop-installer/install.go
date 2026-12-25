@@ -53,6 +53,10 @@ func firmwareName(text string) string {
 }
 
 func sshConnect(in vehicleInput) (*ssh.Client, net.Conn, string, error) {
+	return sshConnectTimeout(in, 4*time.Second, 8*time.Second)
+}
+
+func sshConnectTimeout(in vehicleInput, dialTimeout, handshakeTimeout time.Duration) (*ssh.Client, net.Conn, string, error) {
 	config := &ssh.ClientConfig{
 		User: "root",
 		Config: ssh.Config{
@@ -82,11 +86,11 @@ func sshConnect(in vehicleInput) (*ssh.Client, net.Conn, string, error) {
 		}
 		return nil
 	}
-	c, err := enetDial(in.Local, in.Head, "22", 4*time.Second)
+	c, err := enetDial(in.Local, in.Head, "22", dialTimeout)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("could not reach head unit SSH: %w", err)
 	}
-	_ = c.SetDeadline(time.Now().Add(8 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(handshakeTimeout))
 	conn, channels, requests, err := ssh.NewClientConn(c, net.JoinHostPort(in.Head, "22"), config)
 	if err != nil {
 		c.Close()
@@ -296,7 +300,6 @@ var apps = []plugin{
 	{"DeckAppearance", "deck-snow-qnx", "243"},
 	{"SportDeck", "sportdeck-collector-qnx", "244"},
 	{"DPFDeck", "dpfdeck-collector-qnx", "123"},
-	{"HUDDeck", "hud-sportbar-qnx", "249"},
 }
 
 var fullscreenApps = []plugin{
@@ -319,7 +322,6 @@ var fullscreenCompanions = []plugin{
 	{"ID6FullSportDeck", "sportdeck-collector-qnx", "246"},
 	{"ID6FullDPFDeck", "dpfdeck-collector-qnx", "247"},
 	{"ID6FullDeckAppearance", "deck-snow-qnx", "248"},
-	{"HUDDeck", "hud-sportbar-qnx", "249"},
 }
 
 const runtimeMarker = "ID6LibraryLab.runtime"
@@ -382,6 +384,9 @@ func fullScreenRemoval(requested []plugin) ([]plugin, error) {
 	return selection, nil
 }
 
+// The withdrawn HUD-Deck release is retired by a replacement install.
+var retiredHUDDeck = plugin{"HUDDeck", "hud-sportbar-qnx", "249"}
+
 var fullscreenReplacedMenus = []plugin{
 	{"BoostDeck", "", "100"}, {"ShiftDeck", "", "104"}, {"MhdMaps", "", "103"},
 	{"EngineCodes", "", "102"}, {"RoadJet", "", "217"}, {"BEAMer", "", "218"},
@@ -395,6 +400,7 @@ func replacedMenuBackups(r remoteRunner, selection []plugin, replaceAll bool) ([
 	if replaceAll {
 		candidates = append(append(append([]plugin{}, apps...), fullscreenApps...), fullscreenReplacedMenus...)
 		candidates = append(candidates, fullscreenCompanions...)
+		candidates = append(candidates, retiredHUDDeck)
 	}
 	for _, app := range selection {
 		if app.name == "ID6LibraryLab" {
