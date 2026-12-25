@@ -115,6 +115,12 @@ The snow images preview the app's snow effect over emulator captures.
   </tr>
 </table>
 
+## License
+
+The [iDriveDeck license](LICENSE.md) reserves reuse and redistribution rights
+for new original project code. Previously licensed code and third-party
+components retain their existing license terms.
+
 ## Credits
 
 - [st1ng — CarPlay Advanced](https://github.com/st1ng/nbtevo-carplay-advanced). CarPlayDeck includes this project in the iDriveDeck installer for ease of installation for community members.
