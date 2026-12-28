@@ -115,6 +115,12 @@ The snow images preview the app's snow effect over emulator captures.
   </tr>
 </table>
 
+## M apps
+
+[source/m-apps](source/m-apps) holds CalgonDD's Custom ID6 Apps (MBoost, MShift, MHDLive, MCodes, MService,
+MStrobe, MTemps, MLaunch, MApps, MTools, Airplay, BM3, MGFlasher, MHybrid, SaveDiag) from their last MIT
+revision, with this fork's BM3 and build fixes. They install next to the iDriveDeck apps.
+
 ## License
 
 The [iDriveDeck license](LICENSE.md) reserves reuse and redistribution rights

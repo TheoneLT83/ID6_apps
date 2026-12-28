@@ -1,5 +1,12 @@
 # Change notes
 
+## M apps (TheoneLT83 fork)
+
+- Adds CalgonDD's Custom ID6 Apps in `source/m-apps`: MBoost, MShift, MHDLive, MCodes, MService, MStrobe, MTemps, MLaunch, MApps, MTools, Airplay, BM3, MGFlasher, MHybrid and SaveDiag, from commit `fc06b6f`, the last MIT revision. Later revisions are PolyForm Strict and are not used.
+- BM3 gets the fork's Bootmod3 Suite fix: the `rom-profile.txt` ROM pick and the address family probe for a security-locked DME.
+- Its `build.sh` gets the QNX 6.5 flags; its host tests build with current gcc/glibc.
+- The M apps need a QNX build before the Assistant can install them.
+
 ## v0.8.1 (TheoneLT83 fork)
 
 - Merges iDriveDeck v0.8.1: HUD-Deck withdrawn after reported head-unit restart loops in v0.8.0, the bootloop recovery utility in the desktop installer, CarPlayDeck on the standard HUD-only integration.
