@@ -397,6 +397,7 @@ test: test-hmi build/test-cbs build/mstrobe-fast build/test-mstrobe-patterns bui
 	$(PYTHON) -B tests/test_warm_worker.py
 	$(PYTHON) -B tests/test_reconnect.py
 	$(PYTHON) -B tests/test_trace_sink.py
+	$(PYTHON) -B tests/test_build_defines.py
 	$(PYTHON) -B tests/test_plugin_xml.py
 	$(PYTHON) -B tests/test_page_stills.py
 	$(PYTHON) -B tests/test_mtools_accent_pages.py

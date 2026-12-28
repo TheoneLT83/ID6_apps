@@ -8,6 +8,7 @@
   - "hide" takes it down at once with a see-through frame; no "show" for 1 s also takes it down;
   - "quit" ends it with our surface out of the render order and hidden.
 Usage: python -E -s tests/test_mshift_screen.py   (needs build/mshift-screen and plugin/MShift_screen.pak)"""
+import functools
 import io
 import os
 import socket
@@ -43,6 +44,7 @@ def centred(model, width, text, base):
                                else int(text[i - start])) for i in range(width)}
 
 
+@functools.lru_cache(maxsize=None)
 def reference(rpm, kph, target, unit, gear=-1):
     """The page as the iDrive would draw it for these models (sv_models' rules), composed with PIL."""
     app = ET.parse(next(p for p in (NATIVE / "tools" / "layouts" / "MShift.xml", NATIVE / "plugin" / "MShift.xml") if p.exists())).getroot().find("pluginApp")
@@ -153,6 +155,7 @@ class MShiftScreenTest(unittest.TestCase):
         self.assertLess(mean, 0.05)
 
     def test_show_frame_hide_and_timeout(self):
+        reference(900, 13, 10, 0, -1)   # drawn first (it can take a second): the lost-connection check below is timed
         seen = self.run_for(1.0, 5234, 169, "show 10 0 1")
         self.assertIn((1, 1), seen)                             # UP
         self.assertEqual(self.posts()[1], "picture")

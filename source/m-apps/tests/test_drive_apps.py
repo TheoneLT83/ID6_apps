@@ -119,9 +119,11 @@ class DriveAppsTest(unittest.TestCase):
             gateway.listen()
             gateway.settimeout(0.2)
             lock.bind(("127.0.0.1", 42861))
+            # A cycle takes about 35 ms and a busy gateway is tried again every 300 ms: with 6 cycles the worker was
+            # done (0.21 s) before the lock below is let go (0.2 s) and the next try.
             with subprocess.Popen(
                 worker_cmd(BUILD/"mshift-worker", "--host", "127.0.0.1",
-                           "--port", gateway.getsockname()[1], "--cycles", "6"),
+                           "--port", gateway.getsockname()[1], "--cycles", "60"),
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             ) as worker:
                 try:

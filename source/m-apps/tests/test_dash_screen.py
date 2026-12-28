@@ -216,15 +216,17 @@ class DashScreenTest(unittest.TestCase):
         """Split Stealth (owner-approved 2026-11-30): a new best in 0-60 mph, drawn by the program from the pack
         against the layout tool's own pictures and Arial text (tools/make_mlaunch_fullscreen.py)."""
         import make_mlaunch_fullscreen as ml
-        self.start("MLaunch")
         m = {ml.M_WORD: ml.P_WORD0 + 4, ml.M_STATE_BAR: ml.P_STATE_BAR0 + 3, ml.M_TREE: ml.P_TREE0 + 3,
              ml.M_BAR: ml.P_BAR0 + 32 * 2 + ml.BAR_STEPS, ml.M_MODE: ml.P_MODE0, ml.M_UNIT: ml.P_UNIT_MPH,
              ml.M_ABORT_TIME: ml.P_BLANK, ml.M_RING0: ml.P_RING, ml.M_TILE0: ml.P_TILE0 + 1}
         texts = {ml.T_TIME_GOLD: "4.62", ml.T_SPEED: "63", ml.T_BEST: "4.62 s", ml.T_LAST: "4.62 s",
                  ml.T_PREV: "4.81 s", ml.T_THIRD: "4.88 s", ml.T_SPLIT: "0-30 1.92 s", ml.T_PEAK: "PEAK 63 MPH",
                  ml.T_GAP_GOOD: "-0.12 s"}
+        # drawn first: it can take a second, and without a "show" for 1 s the program hides itself before the "hide" below
+        want = mlaunch_reference(m, texts)
+        self.start("MLaunch")
         self.assertIn((1, 1), self.show(0.8, 1, m, texts))
-        got, want = self.frame(), mlaunch_reference(m, texts)
+        got = self.frame()
         got.save(Path(tempfile.gettempdir()) / "mlaunch_split_stealth_got.png")
         worst, mean = differences(got, want)
         self.assertLess(mean, 1.0, f"MLaunch: mean {mean:.2f} worst {worst}")   # glyph-by-glyph text vs PIL's

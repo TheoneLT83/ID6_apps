@@ -21,7 +21,7 @@ ntoarm-gcc -dumpmachine
 # QNX 6.5 SDP (ID6_apps fork): its ntoarm-gcc may not know -mno-unaligned-access, and its headers need
 # _QNX_SOURCE (with -std=c99) and stddef.h first for size_t/offsetof.
 noua=; if ntoarm-gcc -mno-unaligned-access -E -x c /dev/null >/dev/null 2>&1; then noua=-mno-unaligned-access; fi
-c() { qcc -V4.4.2,gcc_ntoarmv7le -Wc,-std=c99 -D_QNX_SOURCE= -Wc,-include,stddef.h $noua -Wall -Wextra -Werror "$@"; }
+c() { qcc -V4.4.2,gcc_ntoarmv7le -Wc,-std=c99 -D_QNX_SOURCE=1 -Wc,-include,stddef.h $noua -Wall -Wextra -Werror "$@"; }
 cxx() { qcc -V4.4.2,gcc_ntoarmv7le_gpp -lang-c++ -Wc,-std=gnu++98 -D_QNX_SOURCE $noua -Wall -Wextra -Werror "$@"; }
 # Every worker carries the HSFZ-then-MOST link (diag_link.c + most/*.c), same
 # as a shared worker() helper - including MCodes, which never calls

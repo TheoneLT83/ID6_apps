@@ -34,4 +34,10 @@ On a PC with the QNX 6.5 SDP and the head unit's `libAppFramework.A.so` and `lib
 ./build.sh
 ```
 
-Host tests (Linux, gcc, Python 3): `make test`. `tests/test_mshift_screen.py` needs the Arial Narrow Bold font.
+The picture zips (`plugin/*_ALL_Images.zip`) are not in the repository. `tools/make_base_images.py` makes the two that
+no other generator can start (MLaunch, MStrobe); with `--finish` it completes MBoost's and MHDLive's after
+`make_bars.py`, `make_drive_apps.py` and `make_mboost_art.py`. The generators also rewrite tracked XML, packs and
+headers: restore those with git, then run `tools/make_accent_maps.py` last.
+
+Host tests (Linux, gcc, Python 3): `make test`. Use a Pillow
+without Raqm text layout (as on Windows), or the pictures' text differs by a pixel from the packs. `tests/test_mshift_screen.py` needs the Arial Narrow Bold font.
