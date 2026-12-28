@@ -69,6 +69,11 @@ class Gateway:
 
     def set(self, state):
         if state == "gone":
+            # Linux: a listener closed while accept() waits in another thread keeps the port; shut it down first.
+            try:
+                self.server.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             self.server.close()
             for conn in self.conns:
                 conn.close()

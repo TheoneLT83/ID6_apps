@@ -81,7 +81,10 @@ class TraceSinkTest(unittest.TestCase):
                 sender.sendto(b"not-writable\n", ("127.0.0.1", PORT))
                 time.sleep(.05)
                 self.assertIsNone(proc.poll())
-                current.rmdir()
+                # ext4 gives a directory 4096 bytes, over this build's 1024-byte limit: the sink may already have
+                # rotated the directory away (to the previous name) and recovered on its own.
+                if current.is_dir():
+                    current.rmdir()
                 limit = time.monotonic() + 3
                 while time.monotonic() < limit:
                     sender.sendto(b"recovered\n", ("127.0.0.1", PORT))

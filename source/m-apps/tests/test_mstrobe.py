@@ -263,6 +263,11 @@ class Gateway:
             self.errors.append(exc)
 
     def close(self):
+        # Linux: a listener closed while accept() waits in another thread keeps accepting; shut it down first.
+        try:
+            self.listener.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         self.listener.close()
 
 
