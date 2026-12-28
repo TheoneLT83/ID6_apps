@@ -23,6 +23,11 @@ class BuildDefines(unittest.TestCase):
                 self.assertEqual(own, value, f"{path.name} redefines _QNX_SOURCE")
         self.assertGreater(seen, 0)
 
+    def test_mstrobe_gates_on_by_default(self):
+        """The packaged MStrobe and MApps must check Park and zero speed unless a build turns that off on purpose."""
+        text = (NATIVE / "build.sh").read_text(encoding="utf-8")
+        self.assertIn('-DMSTROBE_GATES=${MSTROBE_GATES:-1}', text)
+
 
 if __name__ == "__main__":
     unittest.main()
