@@ -18,7 +18,7 @@ APPS = (
     ("MHDLive", "mhdlive-qnx", "225"),
     ("MCodes", "mcodes-qnx", "105"),
     ("MService", "mservice-qnx", "250"),   # 2026-12-08 (approved design v2)
-    ("MStrobe", "mstrobe-qnx", "243"),
+    ("MStrobe", "mstrobe-qnx", "245"),
     ("MTemps", "mtemp-qnx", "227"),
     ("MLaunch", "mlaunch-qnx", "228"),
     # The owner's MTools (2026-11-27), built by native/mtools/build_mtools.sh; the snow program is its worker.
@@ -31,7 +31,7 @@ APPS = (
     # BM3 and MGFlasher (2026-12-09, docs/superpowers/specs/2026-12-09-bm3-mgflasher-design.md): full-screen only.
     ("BM3", "bm3-qnx", "251"),
     ("MGFlasher", "mgflasher-qnx", "252"),
-    ("MHybrid", "mhybrid-qnx", "244"),   # 2026-12-10 docs/superpowers/specs/2026-12-10-mhybrid-design.md
+    ("MHybrid", "mhybrid-qnx", "253"),   # 2026-12-10 docs/superpowers/specs/2026-12-10-mhybrid-design.md
     ("SaveDiag", "savediag-snapshot.sh", "246"),   # 2026-12-12 docs/superpowers/specs/2026-12-12-save-diagnostics-design.md
 )
 
