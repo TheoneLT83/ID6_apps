@@ -2,3 +2,4 @@ build/
 out/
 frameworks/
 runtime/
+build_host_*/
