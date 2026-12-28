@@ -98,7 +98,7 @@ c -Isrc -O2 -fPIC -c src/launch_timer.c -o out/launch_timer.o
 cxx -Isrc -Isdk -O2 -fno-exceptions -fPIC -shared $apps_rescue src/mlaunch.cpp out/launch_timer.o out/core.o     "$frameworks/libAppFramework.A.so" "$frameworks/libCoreFramework.A.so" -Lout -lm -lsocket     -Wl,--allow-shlib-undefined -Wl,-soname,libMLaunch.so -o out/libMLaunch.so
 worker -DMSHIFT_ONLY src/collector.c out/core.o -o out/mlaunch-qnx
 # MStrobe gates (src/mstrobe_worker.c): MSTROBE_GATES=1 restores the Park/speed checks and Track mode
-# (also put the Track mode OPTION entry back into plugin/MStrobe.xml). Default 0: no checks.
+# (Track mode also needs its OPTION entry back in plugin/MStrobe.xml; without it only Park works).
 # ID6_apps fork: on by default (strobing only in Park at zero speed, or in Track mode); MSTROBE_GATES=0 turns them off.
 mstrobe_flags="-DMSTROBE_GATES=${MSTROBE_GATES:-1}"
 echo "MStrobe build: $mstrobe_flags"
