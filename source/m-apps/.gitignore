@@ -3,3 +3,7 @@ out/
 frameworks/
 runtime/
 build_host_*/
+payload/
+plugin/*_ALL_Images.zip
+plugin/mstrobe_cars/*/*_ALL_Images.zip
+plugin/looks/*/Current-noM/
